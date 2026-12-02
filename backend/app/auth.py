@@ -94,9 +94,14 @@ def unsign(token: Optional[str]) -> Optional[Dict[str, Any]]:
     return data if data.get("exp", 0) > time.time() else None
 
 
+def _allowed(email: str) -> bool:
+    return email.lower() in {e.lower() for e in settings.AUTH_ALLOWED_EMAILS}
+
+
 def session_email(request: Request) -> Optional[str]:
     data = unsign(request.cookies.get(SESSION_COOKIE))
-    return data.get("email") if data else None
+    email = data.get("email") if data else None
+    return email if email and _allowed(email) else None
 
 
 def _cookie_args(max_age: int) -> Dict[str, Any]:
@@ -146,30 +151,34 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
     if not pending or not code or not hmac.compare_digest(state.encode(), pending["state"].encode()):
         raise _denied("login state is missing, expired or does not match; start again from the app")
 
-    async with http_client() as client:
-        res = await client.post(TOKEN_URL, data={
-            "code": code,
-            "client_id": settings.GOOGLE_CLIENT_ID,
-            "client_secret": settings.GOOGLE_CLIENT_SECRET,
-            "redirect_uri": settings.OAUTH_REDIRECT_URI,
-            "grant_type": "authorization_code",
-            "code_verifier": pending["verifier"],
-        })
+    try:
+        async with http_client() as client:
+            res = await client.post(TOKEN_URL, data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": settings.OAUTH_REDIRECT_URI,
+                "grant_type": "authorization_code",
+                "code_verifier": pending["verifier"],
+            })
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not reach Google to finish sign-in; try again.")
     if res.status_code != 200:
         raise _denied("Google did not accept the authorization code")
     try:
         claims = json.loads(_unb64(res.json()["id_token"].split(".")[1]))
-    except (KeyError, IndexError, ValueError):
+        expires = float(claims["exp"])
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError):
         raise _denied("Google returned no usable identity")
 
     email = str(claims.get("email", "")).lower()
     if claims.get("iss") not in ISSUERS or claims.get("aud") != settings.GOOGLE_CLIENT_ID:
         raise _denied("identity token was not issued for this app")
-    if claims.get("exp", 0) < time.time() or not hmac.compare_digest(str(claims.get("nonce", "")).encode(), pending["nonce"].encode()):
+    if expires < time.time() or not hmac.compare_digest(str(claims.get("nonce", "")).encode(), pending["nonce"].encode()):
         raise _denied("identity token is expired or replayed")
     if claims.get("email_verified") is not True:
         raise _denied("Google account email is not verified")
-    if email not in {e.lower() for e in settings.AUTH_ALLOWED_EMAILS}:
+    if not _allowed(email):
         raise _denied(f"{email} is not on the allowed list")
 
     seconds = int(settings.SESSION_HOURS * 3600)

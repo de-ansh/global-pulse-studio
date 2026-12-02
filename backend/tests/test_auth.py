@@ -136,6 +136,49 @@ async def test_tampered_or_expired_session_is_refused(client: AsyncClient, googl
     assert (await client.get("/api/projects")).status_code == 401
 
 
+@pytest.mark.asyncio
+async def test_removing_email_from_allowlist_ends_session(client: AsyncClient, google, monkeypatch):
+    client.cookies.set(auth.SESSION_COOKIE, auth.sign({"email": "editor@example.com"}, 60))
+    assert (await client.get("/api/projects")).status_code == 200
+    monkeypatch.setattr(settings, "AUTH_ALLOWED_EMAILS", ["other@example.com"])
+    assert (await client.get("/api/projects")).status_code == 401
+    assert (await client.get("/api/auth/me")).json()["email"] is None
+
+
+def _token(claims) -> str:
+    return "h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode() + ".s"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    b"<html>", b"[]", b"{}", b'{"id_token": 5}', b'{"id_token": "nodots"}', b'{"id_token": "a.%%%.c"}',
+    json.dumps({"id_token": _token([])}).encode(),
+    json.dumps({"id_token": _token({"exp": None})}).encode(),
+])
+async def test_malformed_google_response_is_403(client: AsyncClient, google, monkeypatch, body):
+    query = await _start_login(client)
+    real = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body))
+    monkeypatch.setattr(auth, "http_client", lambda: real(transport=transport))
+    res = await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403
+    assert auth.SESSION_COOKIE not in res.cookies
+
+
+@pytest.mark.asyncio
+async def test_unreachable_google_is_502(client: AsyncClient, google, monkeypatch):
+    query = await _start_login(client)
+
+    def fail(request):
+        raise httpx.ConnectTimeout("down")
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(auth, "http_client", lambda: real(transport=httpx.MockTransport(fail)))
+    res = await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 502
+    assert auth.SESSION_COOKIE not in res.cookies
+
+
 def test_old_basic_password_without_google_refuses_to_start(monkeypatch):
     monkeypatch.setattr(settings, "AUTH_PASSWORD", "old-password")
     with pytest.raises(RuntimeError, match="GPS_AUTH_PASSWORD"):
