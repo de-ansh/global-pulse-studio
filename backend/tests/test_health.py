@@ -35,21 +35,6 @@ async def test_root_serves_html(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_basic_auth_when_password_set(client: AsyncClient, monkeypatch):
-    """With GPS_AUTH_PASSWORD set, the API needs credentials but the health probe stays open."""
-    from app.config import settings
-    monkeypatch.setattr(settings, "AUTH_PASSWORD", "s3cret")
-
-    assert (await client.get("/api/health")).status_code == 200
-    denied = await client.get("/api/projects")
-    assert denied.status_code == 401
-    assert denied.headers["www-authenticate"].startswith("Basic")
-    assert (await client.get("/api/projects", auth=("admin", "wrong"))).status_code == 401
-    assert (await client.get("/api/projects", headers={"Authorization": "Basic !!notbase64"})).status_code == 401
-    assert (await client.get("/api/projects", auth=("admin", "s3cret"))).status_code == 200
-
-
-@pytest.mark.asyncio
 async def test_frontend_source_tree_not_served(client: AsyncClient):
     assert (await client.get("/static/package.json")).status_code == 404
 
@@ -61,6 +46,7 @@ async def test_features_reports_flags_only_and_requires_auth(client: AsyncClient
     monkeypatch.setattr(settings, "FACTCHECK_API_KEY", "")
     res = await client.get("/api/health/features")
     assert res.json() == {"ai": True, "factcheck": False} and "secret" not in res.text
-    monkeypatch.setattr(settings, "AUTH_PASSWORD", "pw")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "client-id")
+    monkeypatch.setattr(settings, "SESSION_SECRET", "test-secret")
     assert (await client.get("/api/health/features")).status_code == 401
     assert (await client.get("/api/health")).status_code == 200
