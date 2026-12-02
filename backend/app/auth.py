@@ -42,10 +42,16 @@ def enabled() -> bool:
 
 def check_config() -> None:
     """Refuse to start half-configured, which would otherwise look protected while failing every login."""
-    if settings.AUTH_PASSWORD:
-        log.warning("GPS_AUTH_PASSWORD is set but HTTP Basic auth was removed; use Google sign-in (GPS_GOOGLE_CLIENT_ID).")
     if not enabled():
+        # A deployment that relied on the removed Basic auth must not come back up open.
+        if settings.AUTH_PASSWORD:
+            raise RuntimeError(
+                "GPS_AUTH_PASSWORD is set, but HTTP Basic auth was removed. Configure Google sign-in "
+                "(GPS_GOOGLE_CLIENT_ID and friends, see README) or remove GPS_AUTH_PASSWORD to run open."
+            )
         return
+    if settings.AUTH_PASSWORD:
+        log.warning("GPS_AUTH_PASSWORD is ignored now that Google sign-in is configured; remove it.")
     missing = [
         name for name, value in (
             ("GPS_GOOGLE_CLIENT_SECRET", settings.GOOGLE_CLIENT_SECRET),

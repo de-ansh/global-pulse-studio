@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     OAUTH_REDIRECT_URI: str = "http://localhost:5173/api/auth/callback"
     SESSION_SECRET: str = ""
     SESSION_HOURS: float = 12
-    # Removed HTTP Basic auth password; read only so startup can warn that it no longer protects anything.
+    # Removed HTTP Basic auth password. If still set without Google sign-in, startup refuses rather than run open.
     AUTH_PASSWORD: str = ""
 
     # CORS

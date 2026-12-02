@@ -121,7 +121,7 @@ GPS_AUTH_ALLOWED_EMAILS=["you@example.com"]
 GPS_OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/callback
 GPS_SESSION_SECRET=   # python -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
-Restart the backend. If the client ID is set but any of the other values is missing, the backend refuses to start. Sessions last 12 hours (`GPS_SESSION_HOURS`), and the `/api/health` probe stays open. The old `GPS_AUTH_PASSWORD` (HTTP Basic) login has been removed; if it is still set, the backend logs a warning and ignores it.
+Restart the backend. If the client ID is set but any of the other values is missing, the backend refuses to start. Sessions last 12 hours (`GPS_SESSION_HOURS`), and the `/api/health` probe stays open. The old `GPS_AUTH_PASSWORD` (HTTP Basic) login has been removed. If it is still set and Google sign-in is not configured, the backend refuses to start, so a deployment that was password-protected never comes back up open. Configure Google sign-in, or delete `GPS_AUTH_PASSWORD` if you really want the app open.
 
 ### 2. Start the Backend API Server
 ```bash

@@ -136,6 +136,14 @@ async def test_tampered_or_expired_session_is_refused(client: AsyncClient, googl
     assert (await client.get("/api/projects")).status_code == 401
 
 
+def test_old_basic_password_without_google_refuses_to_start(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_PASSWORD", "old-password")
+    with pytest.raises(RuntimeError, match="GPS_AUTH_PASSWORD"):
+        auth.check_config()
+    monkeypatch.setattr(settings, "AUTH_PASSWORD", "")
+    auth.check_config()  # open is fine when nothing asked for protection
+
+
 def test_half_configured_sign_in_refuses_to_start(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "")
