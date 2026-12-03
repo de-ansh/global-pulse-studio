@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     GEMINI_TTS_MODEL: str = "gemini-2.5-flash-preview-tts"
     GEMINI_TTS_VOICE: str = "Kore"
 
-    # Google sign-in (OpenID Connect). The app is open when GOOGLE_CLIENT_ID is empty (fine on localhost).
-    # When it is set, the secret, SESSION_SECRET and at least one allowed email are required at startup.
+    # Google sign-in (OpenID Connect). Required: the app stays locked until the client ID, secret,
+    # SESSION_SECRET and at least one allowed email are set.
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     AUTH_ALLOWED_EMAILS: List[str] = []
@@ -45,8 +45,6 @@ class Settings(BaseSettings):
     OAUTH_REDIRECT_URI: str = "http://localhost:5173/api/auth/callback"
     SESSION_SECRET: str = ""
     SESSION_HOURS: float = 12
-    # Removed HTTP Basic auth password. If still set without Google sign-in, startup refuses rather than run open.
-    AUTH_PASSWORD: str = ""
 
     # CORS
     CORS_ORIGINS: List[str] = [

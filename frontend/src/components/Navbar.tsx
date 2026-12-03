@@ -3,11 +3,10 @@ import { Radio, RefreshCw, Plus, ChevronDown, Trash2, Settings, LogOut } from 'l
 import { Project } from '../types';
 import { api } from '../api/client';
 
-// Shown only when Google sign-in is configured on the backend.
 const SignOut: React.FC = () => {
   const [email, setEmail] = useState<string | null>(null);
   useEffect(() => {
-    api.me().then((me) => setEmail(me.auth ? me.email : null)).catch(() => setEmail(null));
+    api.me().then((me) => setEmail(me.email)).catch(() => setEmail(null));
   }, []);
   if (!email) return null;
   return (

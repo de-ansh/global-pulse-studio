@@ -46,7 +46,6 @@ async def test_features_reports_flags_only_and_requires_auth(client: AsyncClient
     monkeypatch.setattr(settings, "FACTCHECK_API_KEY", "")
     res = await client.get("/api/health/features")
     assert res.json() == {"ai": True, "factcheck": False} and "secret" not in res.text
-    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "client-id")
-    monkeypatch.setattr(settings, "SESSION_SECRET", "test-secret")
+    client.cookies.clear()
     assert (await client.get("/api/health/features")).status_code == 401
     assert (await client.get("/api/health")).status_code == 200

@@ -11,16 +11,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import json
 import logging
 import secrets
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.config import settings
 
@@ -36,31 +37,24 @@ STATE_SECONDS = 600
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
 
-def enabled() -> bool:
-    return bool(settings.GOOGLE_CLIENT_ID)
-
-
-def check_config() -> None:
-    """Refuse to start half-configured, which would otherwise look protected while failing every login."""
-    if not enabled():
-        # A deployment that relied on the removed Basic auth must not come back up open.
-        if settings.AUTH_PASSWORD:
-            raise RuntimeError(
-                "GPS_AUTH_PASSWORD is set, but HTTP Basic auth was removed. Configure Google sign-in "
-                "(GPS_GOOGLE_CLIENT_ID and friends, see README) or remove GPS_AUTH_PASSWORD to run open."
-            )
-        return
-    if settings.AUTH_PASSWORD:
-        log.warning("GPS_AUTH_PASSWORD is ignored now that Google sign-in is configured; remove it.")
-    missing = [
+def missing_settings() -> List[str]:
+    return [
         name for name, value in (
+            ("GPS_GOOGLE_CLIENT_ID", settings.GOOGLE_CLIENT_ID),
             ("GPS_GOOGLE_CLIENT_SECRET", settings.GOOGLE_CLIENT_SECRET),
             ("GPS_SESSION_SECRET", settings.SESSION_SECRET),
             ("GPS_AUTH_ALLOWED_EMAILS", settings.AUTH_ALLOWED_EMAILS),
         ) if not value
     ]
-    if missing:
-        raise RuntimeError(f"Google sign-in is enabled but {', '.join(missing)} is not set.")
+
+
+def configured() -> bool:
+    return not missing_settings()
+
+
+def check_config() -> None:
+    if not configured():
+        log.error("Google sign-in is not configured, so the app is locked. Missing: %s", ", ".join(missing_settings()))
 
 
 def _b64(data: bytes) -> str:
@@ -99,6 +93,8 @@ def _allowed(email: str) -> bool:
 
 
 def session_email(request: Request) -> Optional[str]:
+    if not configured():  # an empty SESSION_SECRET would make cookies forgeable
+        return None
     data = unsign(request.cookies.get(SESSION_COOKIE))
     email = data.get("email") if data else None
     return email if email and _allowed(email) else None
@@ -113,10 +109,33 @@ def http_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=settings.REQUEST_TIMEOUT_SECONDS)
 
 
+def _page(message: str = "", status: int = 200) -> HTMLResponse:
+    if not configured():
+        message, status = "Sign-in is not configured on the server. See the backend log.", 503
+        action = ""
+    else:
+        action = '<a class="button" href="/api/auth/google">Sign in with Google</a>'
+    note = f'<p role="alert">{html.escape(message)}</p>' if message else ""
+    return HTMLResponse(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - Global Pulse Studio</title><style>
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b12;color:#f1f5f9;font-family:system-ui,sans-serif}}
+main{{text-align:center;padding:2rem;max-width:26rem}} p{{color:#fbbf24;overflow-wrap:anywhere}}
+.button{{display:inline-block;margin-top:1rem;padding:.75rem 1.5rem;border-radius:.5rem;background:#22d3ee;color:#020617;font-weight:600;text-decoration:none}}
+.button:focus-visible{{outline:3px solid #fff;outline-offset:3px}}
+</style></head><body><main><h1>Global Pulse Studio</h1>{note}{action}</main></body></html>""",
+        status_code=status, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/login")
-async def login():
-    if not enabled():
-        raise HTTPException(status_code=404, detail="Sign-in is not configured.")
+async def login_page(request: Request):
+    return RedirectResponse("/", status_code=302) if session_email(request) else _page()
+
+
+@router.get("/google")
+async def start_google():
+    if not configured():
+        return _page()
     state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
     challenge = _b64(hashlib.sha256(verifier.encode()).digest())
     query = urlencode({
@@ -143,8 +162,22 @@ def _denied(reason: str) -> HTTPException:
 
 @router.get("/callback")
 async def callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    if not enabled():
-        raise HTTPException(status_code=404, detail="Sign-in is not configured.")
+    if not configured():
+        return _page()
+    try:
+        email = await _identify(request, code, state, error)
+    except HTTPException as exc:
+        return _page(exc.detail, exc.status_code)
+
+    seconds = int(settings.SESSION_HOURS * 3600)
+    response = RedirectResponse("/", status_code=302)
+    response.set_cookie(SESSION_COOKIE, sign({"email": email}, seconds), **_cookie_args(seconds))
+    response.delete_cookie(STATE_COOKIE, path="/")
+    return response
+
+
+async def _identify(request: Request, code: str, state: str, error: str) -> str:
+    """The verified, allowed email behind a Google callback; HTTPException otherwise."""
     pending = unsign(request.cookies.get(STATE_COOKIE))
     if error:
         raise _denied(f"Google returned {error[:64]}")
@@ -180,22 +213,16 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
         raise _denied("Google account email is not verified")
     if not _allowed(email):
         raise _denied(f"{email} is not on the allowed list")
-
-    seconds = int(settings.SESSION_HOURS * 3600)
-    response = RedirectResponse("/", status_code=302)
-    response.set_cookie(SESSION_COOKIE, sign({"email": email}, seconds), **_cookie_args(seconds))
-    response.delete_cookie(STATE_COOKIE, path="/")
-    return response
+    return email
 
 
 @router.get("/me")
 async def me(request: Request):
-    """Who is signed in; auth=false when sign-in is not configured so the UI can hide the sign-out link."""
-    return {"auth": enabled(), "email": session_email(request) if enabled() else None}
+    return {"email": session_email(request)}
 
 
 @router.get("/logout")
 async def logout():
-    response = RedirectResponse("/", status_code=302)
+    response = RedirectResponse("/api/auth/login", status_code=302)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response

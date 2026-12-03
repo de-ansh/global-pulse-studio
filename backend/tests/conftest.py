@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
+from app import auth
 from app.main import app
 
 # In-memory SQLite for fast, isolated test execution
@@ -44,8 +45,8 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest_asyncio.fixture(scope="function")
-async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """HTTP client wired to FastAPI app with overridden DB session."""
+async def client(db_session: AsyncSession, isolate_from_local_env) -> AsyncGenerator[AsyncClient, None]:
+    """Signed-in HTTP client wired to FastAPI app with overridden DB session."""
     async def override_get_db():
         yield db_session
 
@@ -53,6 +54,7 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as test_client:
+        test_client.cookies.set(auth.SESSION_COOKIE, auth.sign({"email": "editor@example.com"}, 600), domain="testserver.local", path="/")
         yield test_client
 
     app.dependency_overrides.clear()
@@ -60,8 +62,13 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
 
 @pytest.fixture(autouse=True)
 def isolate_from_local_env(monkeypatch):
-    """Ignore secrets from the developer's backend/.env: no login wall, and no real (billed) API calls from tests."""
+    """Ignore secrets from the developer's backend/.env: test sign-in settings, and no real (billed) API calls."""
     from app.config import settings
-    for name in ("GOOGLE_CLIENT_ID", "AUTH_PASSWORD", "GEMINI_API_KEY", "FACTCHECK_API_KEY"):
+    for name in ("GEMINI_API_KEY", "FACTCHECK_API_KEY"):
         monkeypatch.setattr(settings, name, "")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "client-123.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "client-secret")
+    monkeypatch.setattr(settings, "SESSION_SECRET", "test-session-secret")
+    monkeypatch.setattr(settings, "AUTH_ALLOWED_EMAILS", ["Editor@Example.com"])
+    monkeypatch.setattr(settings, "OAUTH_REDIRECT_URI", "http://testserver/api/auth/callback")
     monkeypatch.setattr(settings, "SCAN_INTERVAL_MINUTES", 0)
