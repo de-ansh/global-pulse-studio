@@ -269,33 +269,25 @@ def evaluate_triangulation(
     checklist = [
         {
             "id": "multi_source",
-            "label": "Multi-Source Corroboration",
+            "label": "At least two separate reports",
             "passed": source_count >= 2,
-            "detail": f"{outlets} outlet(s), {source_count} independent origin(s) after merging wire copies",
+            "detail": f"{outlets} outlet(s), {source_count} separate report(s) after merging copies",
         },
         {
             "id": "perspective_diversity",
-            "label": "Cross-Perspective Triangulation",
+            "label": "Covered at home and abroad",
             "passed": has_domestic and has_international,
-            "detail": "Cross-checked across domestic and international reporting lenses"
+            "detail": "Reported by both domestic and international outlets"
             if (has_domestic and has_international)
-            else "Single media ecosystem (verify external perspective before script lock)",
-        },
-        {
-            "id": "primary_evidence",
-            "label": "Primary Documentation / Coordinate Check",
-            "passed": source_count >= 3,
-            "detail": "High-confidence multi-source corroboration suitable for long-form video essay"
-            if source_count >= 3
-            else "Secondary reporting only — check official MEA/DoD/OSINT gazettes",
+            else "Only one side covers it. Look for an outside view before you record.",
         },
     ]
     if reliabilities:
         checklist.append({
             "id": "source_reliability",
-            "label": "Source Reliability",
+            "label": "Reliable outlets",
             "passed": avg_reliability >= 0.7,
-            "detail": f"Average editorial reliability rating {round(avg_reliability * 100)}% (set per feed in the registry)",
+            "detail": f"Average reliability rating {round(avg_reliability * 100)}% (a rating set for each feed, not a measurement)",
         })
 
     if source_count >= 3 and avg_reliability >= 0.7:

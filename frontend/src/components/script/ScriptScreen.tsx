@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Project } from '../../types';
 import { AI_DISABLED_HINT, useFeatures } from '../../features';
 import { ProjectContext, ProjectHeader } from '../ProjectHeader';
-import { Alert, Empty, Skeleton, Tabs, useConfirm } from '../ui';
+import { useUrlState } from '../../useUrlState';
+import { useReadiness } from '../ProjectSteps';
+import { Alert, Empty, Skeleton, Tabs, useConfirm, Working } from '../ui';
 import { ExportDialog } from './ExportDialog';
 import { Plan } from './Plan';
 import { ScriptView } from './ScriptView';
@@ -14,15 +16,25 @@ interface Props extends ProjectContext {
   isGeneratingOutline: boolean;
   onSelectAngle: (title: string) => void;
   onUpdateDuration: (mins: number) => void;
+  exportAsked: boolean;
+  onExportShown: () => void;
 }
 
 const TABS = [{ id: 'script', label: 'Script' }, { id: 'plan', label: 'Angle, length and outline' }];
 
+const SLOW: Record<string, string> = { write: 'Writing the script.', check: 'Checking every line.', extract: 'Finding the facts in your script.' };
+
 export const ScriptScreen: React.FC<Props> = (p) => {
   const { project } = p;
   const state = useScript(project.id);
-  const [tab, setTab] = useState('script');
+  const [tab, setTab] = useUrlState('part', 'script');
   const [exporting, setExporting] = useState(false);
+  const readiness = useReadiness(project.id, state.script, state.notice);
+  useEffect(() => {
+    if (!p.exportAsked) return;
+    setExporting(true);
+    p.onExportShown();
+  }, [p.exportAsked]);
   const { ask, dialog } = useConfirm();
   const features = useFeatures();
   const working = state.busy !== null;
@@ -37,7 +49,7 @@ export const ScriptScreen: React.FC<Props> = (p) => {
   const menu = state.script
     ? [
         { label: 'Check lines with AI', onSelect: state.check, disabled: working || !features.ai },
-        { label: 'Add facts to claims', onSelect: state.extractClaims, disabled: working || !features.ai },
+        { label: 'Add facts to check list', onSelect: state.extractClaims, disabled: working || !features.ai },
         { label: 'Rewrite script', onSelect: rewrite, disabled: working || !features.ai },
       ]
     : [];
@@ -45,17 +57,13 @@ export const ScriptScreen: React.FC<Props> = (p) => {
   return (
     <div className="space-y-6">
       {dialog}
-      <ProjectHeader {...p} menu={menu}>
+      <ProjectHeader {...p} readiness={readiness} menu={menu}>
         <button className={state.script ? 'btn btn-primary' : 'btn'} onClick={() => setExporting(true)}>Export</button>
       </ProjectHeader>
       {!features.ai && <Alert tone="warn">{AI_DISABLED_HINT}</Alert>}
-      {state.error && <Alert>{state.error}</Alert>}
+      {state.error && <Alert>{state.error} {state.retry && <button className="btn-text" disabled={working} onClick={state.retry}>Try again</button>}</Alert>}
       {state.notice && <Alert tone="ok">{state.notice}</Alert>}
-      {working && (
-        <p role="status" className="meta">
-          {writing ? 'Writing the script. This can take a minute…' : state.busy === 'check' ? 'Checking every line…' : 'Working…'}
-        </p>
-      )}
+      {SLOW[state.busy || ''] ? <Working key={state.busy} label={SLOW[state.busy!]} /> : working && <p role="status" className="meta">Working…</p>}
       <Tabs label="Script" tabs={TABS} value={tab} onChange={setTab}>
         {tab === 'plan' ? (
           <Plan {...p} />
@@ -65,7 +73,7 @@ export const ScriptScreen: React.FC<Props> = (p) => {
           <ScriptView script={state.script} projectTitle={project.title} state={state} onCheck={state.check} canCheck={features.ai && !working} />
         ) : !state.error && (
           <Empty title="No script yet">
-            <p>The script is written only from this story’s reports and your claims. Every factual line must cite one.</p>
+            <p>The script is written only from this story’s reports and your list of facts. Every factual line must cite one.</p>
             <button className="btn btn-primary" disabled={working || !features.ai} onClick={state.write}>{writing ? 'Writing…' : 'Write script'}</button>
           </Empty>
         )}

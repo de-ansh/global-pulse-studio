@@ -179,6 +179,17 @@ def support_summary(content: Dict[str, Any]) -> Dict[str, int]:
     return counts if any_checked else {}
 
 
+def open_lines(content: Dict[str, Any]) -> int:
+    """Lines still to check or fix. Mirrors lineTrust in frontend/src/trust.ts."""
+    count = 0
+    for act in content.get("acts", []):
+        for beat in act.get("beats", []):
+            verdict = (beat.get("support") or {}).get("verdict")
+            unsupported = beat.get("kind") == "fact" and not (beat.get("citations") and verdict == "supported")
+            count += bool(beat.get("issues") or verdict == "contradicted" or unsupported)
+    return count
+
+
 async def call_gemini(system: str, prompt: str) -> Tuple[Dict[str, Any], str]:
     """One structured-output Gemini call for the script. Returns (script content, model id)."""
     content, model = await gemini.generate_json(

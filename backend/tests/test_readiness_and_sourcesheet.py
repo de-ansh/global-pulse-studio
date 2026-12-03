@@ -127,7 +127,7 @@ async def test_readiness_flags_confirmed_claim_without_two_origins(client: Async
     readiness = (await client.get(f"/api/projects/{proj_id}/readiness")).json()
     origins_check = next(i for i in readiness["checklist"] if i["id"] == "claim_origins")
     assert origins_check["passed"] is False
-    assert any("fewer than 2 independent origins" in w for w in readiness["warnings"])
+    assert any("fewer than 2 separate reports" in w for w in readiness["warnings"])
 
 
 @pytest.mark.asyncio
@@ -171,7 +171,7 @@ async def test_project_readiness_and_source_sheet_lifecycle(client: AsyncClient,
     assert ready2_data["total_claims"] == 2
     assert ready2_data["confirmed_claims"] == 1
     assert ready2_data["unverified_claims"] == 1
-    assert any("still unverified" in w for w in ready2_data["warnings"])
+    assert any("not checked yet" in w for w in ready2_data["warnings"])
 
     # 5. Export Source Sheet
     res_sheet = await client.get(f"/api/projects/{proj_id}/source-sheet")

@@ -138,27 +138,27 @@ def generate_source_sheet_pdf(
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     story.append(Paragraph(
-        f"<b>Slug:</b> {escape_txt(working_slug)} &nbsp;|&nbsp; <b>Generated:</b> {now_str} &nbsp;|&nbsp; <b>Audit Readiness Score:</b> <b>{readiness_score}/100</b>",
+        f"<b>Slug:</b> {escape_txt(working_slug)} &nbsp;|&nbsp; <b>Generated:</b> {now_str} &nbsp;|&nbsp; <b>Readiness score:</b> <b>{readiness_score}/100</b>",
         meta_style,
     ))
     story.append(Spacer(1, 8))
     story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#cbd5e1"), spaceAfter=10))
 
     # 2. Section: Claim Ledger & Citations
-    story.append(Paragraph("1. Verified Claims & Evidence Ledger", section_heading))
+    story.append(Paragraph("1. Facts and Your Verdicts", section_heading))
 
     claim_headers = [
         Paragraph("<b>Status</b>", ParagraphStyle("H1", parent=cell_bold, textColor=colors.white, alignment=1)),
-        Paragraph("<b>Factual Claim</b>", ParagraphStyle("H2", parent=cell_bold, textColor=colors.white)),
+        Paragraph("<b>Fact</b>", ParagraphStyle("H2", parent=cell_bold, textColor=colors.white)),
         Paragraph("<b>Evidence & Archive</b>", ParagraphStyle("H3", parent=cell_bold, textColor=colors.white)),
-        Paragraph("<b>Verbatim Corroboration Quote</b>", ParagraphStyle("H4", parent=cell_bold, textColor=colors.white)),
+        Paragraph("<b>Quote from a Source</b>", ParagraphStyle("H4", parent=cell_bold, textColor=colors.white)),
     ]
 
     claim_rows = [claim_headers]
     if not citations:
         claim_rows.append([
             Paragraph("—", cell_style),
-            Paragraph("<i>No claims registered in project ledger.</i>", cell_style),
+            Paragraph("<i>No facts recorded.</i>", cell_style),
             Paragraph("—", cell_style),
             Paragraph("—", cell_style),
         ])
@@ -258,7 +258,7 @@ def generate_source_sheet_pdf(
     story.append(Spacer(1, 14))
 
     # 4. Section: Editorial Warnings & Triangulation Checklist
-    story.append(Paragraph("3. Editorial Verification & Triangulation Checklist", section_heading))
+    story.append(Paragraph("3. Warnings", section_heading))
     if warnings:
         for w in warnings:
             story.append(Paragraph(f"• <b>WARNING:</b> {escape_txt(w)}", ParagraphStyle(
@@ -271,7 +271,7 @@ def generate_source_sheet_pdf(
             )))
     else:
         story.append(Paragraph(
-            "✓ <b>Full Editorial Triangulation Passed:</b> All factual claims corroborated with verifiable primary sources and permanent archive permalinks.",
+            "No automatic warnings. This does not confirm the facts: read each source before you publish.",
             ParagraphStyle(
                 "PassText",
                 parent=styles["Normal"],

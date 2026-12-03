@@ -7,6 +7,7 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info';
   title: string;
   description?: string;
+  retry?: () => void;
 }
 
 const TONE = { success: 'ok', error: 'bad', info: 'none' } as const;
@@ -18,6 +19,7 @@ export const Toast: React.FC<{ toasts: ToastMessage[]; onDismiss: (id: string) =
         <div className="flex-1 min-w-0 pt-2">
           <Status label={t.title} tone={TONE[t.type]} />
           {t.description && <p className="mt-1 text-sm break-words">{t.description}</p>}
+          {t.retry && <button className="btn-text" onClick={() => { onDismiss(t.id); t.retry!(); }}>Try again</button>}
         </div>
         <button className="btn-icon" onClick={() => onDismiss(t.id)} aria-label="Dismiss message"><X className="w-4 h-4" /></button>
       </div>

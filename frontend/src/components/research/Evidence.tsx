@@ -10,6 +10,15 @@ export const Evidence: React.FC<Props> = ({ claim, projectId, busy, onSave }) =>
   const [checking, setChecking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [removed, setRemoved] = useState<{ item: ClaimEvidence; at: number } | null>(null);
+  const remove = async (at: number) => {
+    const item = claim.evidence[at];
+    if (await onSave(claim.evidence.filter((_, j) => j !== at))) setRemoved({ item, at });
+  };
+  const undo = async () => {
+    if (removed && (await onSave([...claim.evidence.slice(0, removed.at), removed.item, ...claim.evidence.slice(removed.at)]))) setRemoved(null);
+  };
+
   const checkMedia = async (url: string) => {
     setChecking(url);
     setError(null);
@@ -41,7 +50,7 @@ export const Evidence: React.FC<Props> = ({ claim, projectId, busy, onSave }) =>
               <div className="flex flex-wrap gap-x-5">
                 {ev.archive_url && <a className="btn-text" href={ev.archive_url} target="_blank" rel="noreferrer">Archived copy</a>}
                 <button className="btn-text" disabled={checking !== null} onClick={() => checkMedia(ev.url)}>{checking === ev.url ? 'Checking…' : 'Check for recycled footage'}</button>
-                <button className="btn-text" disabled={busy} aria-label={`Remove evidence ${ev.label || ev.url}`} onClick={() => onSave(claim.evidence.filter((_, j) => j !== i))}>Remove</button>
+                <button className="btn-text" disabled={busy} aria-label={`Remove evidence ${ev.label || ev.url}`} onClick={() => remove(i)}>Remove</button>
               </div>
               {m && (
                 <div className="mt-1 text-sm space-y-1" role="status">
@@ -54,6 +63,7 @@ export const Evidence: React.FC<Props> = ({ claim, projectId, busy, onSave }) =>
           );
         })}
       </ul>
+      {removed && <p role="status" className="text-sm">Evidence removed. <button type="button" className="btn-text" disabled={busy} onClick={undo}>Undo</button></p>}
       <form onSubmit={add} className="grid sm:grid-cols-[2fr_1fr_auto] gap-3 sm:items-end">
         <label><span className="label">Link</span><input name="url" type="url" required className="field" placeholder="https://" /></label>
         <label><span className="label">Label (optional)</span><input name="label" maxLength={200} className="field" /></label>

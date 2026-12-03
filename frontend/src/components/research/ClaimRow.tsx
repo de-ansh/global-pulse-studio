@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Claim, ClaimStatus } from '../../types';
 import { Trust } from '../../trust';
@@ -19,17 +19,16 @@ const stance = (c: Claim) =>
     : c.epistemic_level === 'analysis_or_opinion' ? 'Analysis or opinion; narrate as a viewpoint'
     : null;
 
-export interface ClaimProps { claim: Claim; projectId: string; onUpdate: (c: Claim) => void; onDelete: () => void; }
+export interface ClaimProps { claim: Claim; projectId: string; onUpdate: (c: Claim) => void; onDelete: () => void; open: boolean; onToggle: () => void; onNext?: () => void; }
 
 export const ClaimRow: React.FC<ClaimProps> = (props) => {
-  const { claim } = props;
-  const [open, setOpen] = useState(false);
+  const { claim, open, onToggle } = props;
   const id = useId();
   const note = stance(claim);
   return (
     <li>
       <h2 className="text-base font-normal leading-normal">
-        <button className="w-full pt-4 flex items-start justify-between gap-3 text-left hover:text-accent" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+        <button className="w-full pt-4 flex items-start justify-between gap-3 text-left hover:text-accent scroll-mt-28 lg:scroll-mt-4" aria-expanded={open} aria-controls={id} id={`fact-${claim.id}`} onClick={onToggle}>
           <span className="min-w-0 break-words">{claim.text}</span>
           <ChevronDown className={`w-5 h-5 mt-0.5 shrink-0 text-muted ${open ? 'rotate-180' : ''}`} aria-hidden />
         </button>

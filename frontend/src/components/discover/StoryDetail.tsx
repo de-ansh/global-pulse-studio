@@ -29,8 +29,8 @@ export const StoryDetail: React.FC<Props> = ({ story, sources, busy, onClose, on
             <span className="meta">{s.region}, {s.severity}, video potential {Math.round(s.explainer_score)} of 100</span>
           </div>
           {s.summary && <p>{s.summary}</p>}
-          {single && <p className="text-sm">Treat this as a claim, not a fact. Find independent confirmation before scripting it.</p>}
-          {!single && <p className="text-sm">Wire copies are merged into one source. Still attribute specific numbers and quotes.</p>}
+          {single && <p className="text-sm">Only one original report so far. Find a second before you treat it as fact.</p>}
+          {!single && <p className="text-sm">Copies of the same agency story count as one report. Still attribute specific numbers and quotes.</p>}
         </div>
         {!!s.verification_checklist?.length && (
           <section>

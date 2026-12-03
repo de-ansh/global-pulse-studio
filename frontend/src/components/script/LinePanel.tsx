@@ -2,15 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { ProductionShot, ScriptBeat, ScriptSource } from '../../types';
 import { lineTrust, VERDICTS } from '../../trust';
-import { Ext, Status, useConfirm } from '../ui';
+import { day, Ext, Status, useConfirm } from '../ui';
 import { Verdict } from '../Verdict';
 import { LineEditor } from './LineEditor';
 import { ScriptState } from './useScript';
 
-interface Props { act: number; line: number; beat: ScriptBeat; sources: ScriptSource[]; shot?: ProductionShot; state: ScriptState; onDraft: (open: boolean) => void; onClose: () => void; }
+interface Props { act: number; line: number; beat: ScriptBeat; sources: ScriptSource[]; shot?: ProductionShot; state: ScriptState; onDraft: (open: boolean) => void; onNext?: () => void; onClose: () => void; }
 
 /** Sticky side panel on wide screens, bottom panel on small ones. */
-export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, state, onDraft, onClose }) => {
+export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, state, onDraft, onNext, onClose }) => {
   const byId = Object.fromEntries(sources.map((s) => [s.id, s]));
   const trust = lineTrust(beat);
   const ref = useRef<HTMLElement>(null);
@@ -40,12 +40,25 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
         <LineEditor act={act} line={line} beat={beat} sources={sources} state={state} onDone={() => { setEditing(false); ref.current?.focus(); }} />
       ) : (
       <div className="space-y-5">
-        <button className="btn" disabled={state.busy !== null} onClick={() => setEditing(true)}>Edit line</button>
+        <div className="flex flex-wrap gap-3">
+          <button className="btn" disabled={state.busy !== null} onClick={() => setEditing(true)}>Edit line</button>
+          {onNext && <button className="btn" onClick={onNext}>Next line to fix</button>}
+        </div>
         <div className="space-y-2 text-sm">
           {trust ? (trust !== (beat.support && VERDICTS[beat.support.verdict]) && <Status {...trust} />) : <p className="text-muted">{beat.kind === 'analysis' ? 'Analysis: say it as a viewpoint.' : 'Transition: no source needed.'}</p>}
           {beat.issues?.map((x, i) => <p key={i} className="text-warn">{x}</p>)}
           {beat.support && <Verdict result={beat.support} sources={byId} />}
         </div>
+        {!!beat.history?.length && (
+          <details className="text-sm">
+            <summary className="min-h-[44px] sm:min-h-[32px] inline-flex items-center font-medium text-accent">Edited {beat.history.length === 1 ? 'once' : `${beat.history.length} times`}: show history</summary>
+            <ol className="divide-y divide-line">
+              {[...beat.history].reverse().map((h, i) => (
+                <li key={i} className="py-2"><p className="text-muted">{h.by || 'Someone'}, {day(h.at)}, replaced:</p><p>{h.narration}</p></li>
+              ))}
+            </ol>
+          </details>
+        )}
         {beat.citations?.length > 0 && (
           <ul className="divide-y divide-line text-sm">
             {beat.citations.map((id) => {
@@ -54,7 +67,7 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
                 <li key={id} className="py-2">
                   {!s ? <span className="text-bad">Cites “{id}”, which does not exist</span>
                     : s.kind === 'article' ? <><Ext href={s.url}>{s.title}</Ext><p className="text-muted">{s.outlet}, {s.published_at}</p></>
-                    : <>Claim ({s.status}): {s.text}</>}
+                    : <>Your fact ({s.status}): {s.text}</>}
                 </li>
               );
             })}

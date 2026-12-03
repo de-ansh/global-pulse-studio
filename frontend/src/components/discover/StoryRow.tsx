@@ -6,7 +6,7 @@ import { day, plural, Status } from '../ui';
 /** Independent origins, not outlets: several outlets can run the same wire copy. */
 export const storyTrust = (c: EventCluster): Trust => {
   const n = c.independent_origin_count || 1;
-  return n >= 2 ? { label: `${n} independent sources`, tone: 'ok' } : { label: 'Single source', tone: 'warn' };
+  return n >= 2 ? { label: `${n} separate reports`, tone: 'ok' } : { label: 'Only one report', tone: 'warn' };
 };
 
 const SEVERITY: Record<string, Trust> = { crisis: { label: 'Crisis', tone: 'bad' }, escalating: { label: 'Escalating', tone: 'warn' } };

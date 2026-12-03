@@ -4,6 +4,7 @@ import {
   Source,
   SourceCreate,
   Project,
+  ProjectOverview,
   Dossier,
   ScriptOutline,
   NarrativeAngleOption,
@@ -22,28 +23,23 @@ import {
   MediaVerificationResult,
   MediaAsset,
 } from '../types';
+import { ApiError, errorMessage } from '../errors';
 
 const API_BASE = '/api';
 
 // Every call below goes through this: a 401 means there is no valid session.
 const fetch: typeof window.fetch = async (input, init) => {
-  const res = await window.fetch(input, init);
+  const res = await window.fetch(input, init).catch(() => {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
+  });
   if (res.status === 401) window.location.href = `${API_BASE}/auth/login`;
   return res;
 };
 
+const apiError = async (res: Response) => new ApiError(res.status, errorMessage(res.status, await res.text()));
+
 async function handleResponse<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    const errorText = await res.text();
-    let detail = errorText;
-    try {
-      const json = JSON.parse(errorText);
-      detail = json.detail || json.message || errorText;
-    } catch {
-      // not JSON
-    }
-    throw new Error(`[${res.status}] ${detail || res.statusText}`);
-  }
+  if (!res.ok) throw await apiError(res);
   return res.json() as Promise<T>;
 }
 
@@ -134,10 +130,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/radar/sources/${encodeURIComponent(sourceId)}`, {
       method: 'DELETE',
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`[${res.status}] ${err}`);
-    }
+    if (!res.ok) throw await apiError(res);
   },
 
   // Projects
@@ -149,6 +142,10 @@ export const api = {
   async getProject(projectId: string): Promise<Project> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}`);
     return handleResponse<Project>(res);
+  },
+
+  async getProjectsOverview(): Promise<ProjectOverview[]> {
+    return handleResponse(await fetch(`${API_BASE}/projects/overview`));
   },
 
   async createProject(data: {
@@ -186,10 +183,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}`, {
       method: 'DELETE',
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`[${res.status}] ${err}`);
-    }
+    if (!res.ok) throw await apiError(res);
   },
 
   // Claim Ledger
@@ -228,10 +222,7 @@ export const api = {
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/claims/${encodeURIComponent(claimId)}`,
       { method: 'DELETE' }
     );
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`[${res.status}] ${err}`);
-    }
+    if (!res.ok) throw await apiError(res);
   },
 
   // Dossier & Angles & Outline
@@ -308,9 +299,7 @@ export const api = {
 
   async exportMarkdown(projectId: string): Promise<string> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/export`);
-    if (!res.ok) {
-      throw new Error(`Export failed: [${res.status}] ${res.statusText}`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.text();
   },
 
@@ -326,9 +315,7 @@ export const api = {
 
   async downloadSourceSheetPdf(projectId: string): Promise<Blob> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/source-sheet/pdf`);
-    if (!res.ok) {
-      throw new Error(`[${res.status}] Failed to download PDF dossier`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -341,9 +328,7 @@ export const api = {
     const res = await fetch(
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/shotlist?format=${format}`
     );
-    if (!res.ok) {
-      throw new Error(`[${res.status}] Failed to download shot list`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -351,9 +336,7 @@ export const api = {
     const res = await fetch(
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/captions?format=${format}`
     );
-    if (!res.ok) {
-      throw new Error(`[${res.status}] Failed to download captions`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -362,16 +345,7 @@ export const api = {
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/narration`,
       { method: 'POST' }
     );
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const json = await res.json();
-        detail = json.detail || detail;
-      } catch {
-        // not JSON
-      }
-      throw new Error(`[${res.status}] ${detail}`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -387,14 +361,7 @@ export const api = {
   async downloadAnimatic(projectId: string, options?: { withAudio?: boolean; voice?: string }): Promise<Blob> {
     const url = this.getAnimaticUrl(projectId, { ...options, download: true });
     const res = await fetch(url);
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const json = await res.json();
-        detail = json.detail || detail;
-      } catch {}
-      throw new Error(`[${res.status}] ${detail}`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -406,14 +373,7 @@ export const api = {
     const res = await fetch(
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/timeline-export?format=${format}&fps=${fps}`
     );
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const json = await res.json();
-        detail = json.detail || detail;
-      } catch {}
-      throw new Error(`[${res.status}] ${detail}`);
-    }
+    if (!res.ok) throw await apiError(res);
     return res.blob();
   },
 
@@ -491,8 +451,6 @@ export const api = {
       `${API_BASE}/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(assetId)}`,
       { method: 'DELETE' }
     );
-    if (!res.ok) {
-      throw new Error(`[${res.status}] Failed to delete asset`);
-    }
+    if (!res.ok) throw await apiError(res);
   },
 };

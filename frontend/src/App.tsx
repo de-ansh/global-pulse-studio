@@ -1,20 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Navbar, ActiveTab } from './components/Navbar';
+import { Navbar, ActiveTab, TAB_NAMES } from './components/Navbar';
 import { NewProjectDialog } from './components/NewProjectDialog';
 import { Discover } from './components/discover/Discover';
 import { Research } from './components/research/Research';
 import { ScriptScreen } from './components/script/ScriptScreen';
+import { Projects } from './components/Projects';
 import { Feeds } from './components/feeds/Feeds';
 import { Toast, ToastMessage } from './components/Toast';
 import { Alert, Empty, Skeleton, useConfirm } from './components/ui';
 import { EventCluster, Project, Source, SourceCreate } from './types';
+import { StepId } from './steps';
 import { api } from './api/client';
 
-const TABS: ActiveTab[] = ['radar', 'warroom', 'studio', 'sources']; // old #/india links fall back to Discover
+const TABS: ActiveTab[] = ['radar', 'projects', 'warroom', 'studio', 'sources']; // old #/india links fall back to Discover
 
 // URL hash mirrors the view (#/warroom/proj_123) so refresh, bookmarks and back/forward work.
 const parseHash = (): { tab: ActiveTab; projectId: string | null } => {
-  const [, tab, projectId] = window.location.hash.split('/');
+  const [, tab, projectId] = window.location.hash.split('?')[0].split('/');
   return {
     tab: TABS.includes(tab as ActiveTab) ? (tab as ActiveTab) : 'radar',
     projectId: projectId ? decodeURIComponent(projectId) : null,
@@ -41,12 +43,11 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const { ask, dialog: confirmDialog } = useConfirm();
 
-  const addToast = (type: 'success' | 'error' | 'info', title: string, description?: string) => {
+  const addToast = (type: 'success' | 'error' | 'info', title: string, description?: string, retry?: () => void) => {
     const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, type, title, description }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 5000);
+    setToasts((prev) => [...prev.filter((t) => t.title !== title), { id, type, title, description, retry }]);
+    if (type === 'error') return; // stays until dismissed
+    setTimeout(() => removeToast(id), 5000);
   };
 
   const removeToast = (id: string) => {
@@ -86,7 +87,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       }
     } catch (err: any) {
       console.error('Failed to load sources:', err);
-      addToast('error', 'Feeds not loaded', err.message);
+      addToast('error', 'Feeds not loaded', err.message, fetchSources);
     } finally {
       setLoadingSources(false);
     }
@@ -106,7 +107,13 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
 
   useEffect(() => {
     const hash = `#/${activeTab}${activeProjectId ? `/${encodeURIComponent(activeProjectId)}` : ''}`;
-    if (window.location.hash !== hash) window.location.hash = hash;
+    const [path, query] = window.location.hash.split('?');
+    if (path === hash) return;
+    // Filling in the default project, or switching project on a screen that isn't about one, keeps that screen's state.
+    const at = parseHash();
+    const sameView = at.tab === activeTab && (!at.projectId || activeTab === 'radar');
+    if (sameView && path) window.history.replaceState(null, '', query ? `${hash}?${query}` : hash);
+    else window.location.hash = hash;
   }, [activeTab, activeProjectId]);
 
   // Fetch full details of active project whenever activeProjectId changes
@@ -149,7 +156,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       await fetchSources();
     } catch (err: any) {
       console.error('Feed scan failed:', err);
-      addToast('error', 'News not fetched', err.message);
+      addToast('error', 'News not fetched', err.message, handleScan);
     } finally {
       setIsScanning(false);
     }
@@ -188,7 +195,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       addToast('success', 'Project created', `Now researching "${newProj.title}".`);
     } catch (err: any) {
       console.error('Failed to create project:', err);
-      addToast('error', 'Project not created', err.message);
+      addToast('error', 'Project not created', err.message, () => handleCreateProjectFromCluster(cluster));
     } finally {
       setIsCreatingProject(false);
     }
@@ -212,7 +219,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       addToast('success', 'Research updated', 'Timeline, stakeholders and sources refreshed.');
     } catch (err: any) {
       console.error('Failed to refresh dossier:', err);
-      addToast('error', 'Research not refreshed', err.message);
+      addToast('error', 'Research not refreshed', err.message, handleRefreshDossier);
     } finally {
       setIsRefreshingDossier(false);
     }
@@ -232,7 +239,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
           : 'No factual disagreements found between the reports.'
       );
     } catch (err: any) {
-      addToast('error', 'Reports not compared', err.message);
+      addToast('error', 'Reports not compared', err.message, handleFindContradictions);
     } finally {
       setIsFindingContradictions(false);
     }
@@ -248,7 +255,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       addToast('success', 'Outline updated', 'Five-act outline refreshed.');
     } catch (err: any) {
       console.error('Failed to generate outline:', err);
-      addToast('error', 'Outline not generated', err.message);
+      addToast('error', 'Outline not generated', err.message, handleRefreshOutline);
     } finally {
       setIsGeneratingOutline(false);
     }
@@ -296,7 +303,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       addToast('success', 'Default feeds added', `${data.length} news feeds are set up.`);
     } catch (err: any) {
       console.error('Failed to seed feeds:', err);
-      addToast('error', 'Feeds not added', err.message);
+      addToast('error', 'Feeds not added', err.message, handleSeedDefaults);
     } finally {
       setIsSeeding(false);
     }
@@ -346,7 +353,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
     if (!doomed) return;
     ask({
       title: 'Delete this project?',
-      body: `“${doomed.title}”, with its research, claims and script, is deleted for everyone on the team. This cannot be undone.`,
+      body: `“${doomed.title}”, with its research, facts and script, is deleted for everyone on the team. This cannot be undone.`,
       action: 'Delete project',
       run: async () => {
         try {
@@ -362,7 +369,22 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
     });
   };
 
+  const pageName = `${TAB_NAMES[activeTab]}${(activeTab === 'warroom' || activeTab === 'studio') && activeProject ? `: ${activeProject.title}` : ''}`;
+  useEffect(() => { document.title = `${pageName} | Global Pulse Studio`; }, [pageName]);
+  // If the control that changed the screen went with it, keyboard users would be sent back to the top of the page.
+  useEffect(() => {
+    if (document.activeElement === document.body) document.getElementById('main')?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
+  const [exportAsked, setExportAsked] = useState(false); // step 4 clicked: open the dialog once the Script screen is up
+  const handleStep = (step: StepId) => {
+    setExportAsked(step === 'export');
+    setActiveTab(step === 'story' ? 'radar' : step === 'facts' ? 'warroom' : 'studio');
+  };
+
   const context = {
+    onStep: handleStep,
     projects,
     onSelectProject: setActiveProjectId,
     onNewProject: () => setNewProjectOpen(true),
@@ -377,6 +399,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       <button className="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2" onClick={() => document.getElementById('main')?.focus()}>Skip to content</button>
       <Navbar activeTab={activeTab} onTabChange={setActiveTab} email={me.email} projects={projects} projectId={activeProjectId} onSelectProject={setActiveProjectId} />
       <div className="flex-1 min-w-0">
+      <p role="status" className="sr-only">{pageName}</p>
 
       <main id="main" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-8 py-5 sm:py-8 outline-none">
         {activeTab === 'radar' && (
@@ -390,6 +413,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
             isScanning={isScanning}
           />
         )}
+        {activeTab === 'projects' && <Projects email={me.email} onNewProject={context.onNewProject} onOpen={(id, step) => { setActiveProjectId(id); handleStep(step); }} />}
         {activeTab === 'sources' && (
           <Feeds
             sources={sources}
@@ -440,6 +464,8 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
           ) : (
             <ScriptScreen
               key={activeProject.id}
+              exportAsked={exportAsked}
+              onExportShown={() => setExportAsked(false)}
               {...context}
               project={activeProject}
               onRefreshOutline={handleRefreshOutline}

@@ -10,13 +10,14 @@ export const useScript = (projectId: string) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => void) | null>(null);
   const live = useRef(true);
 
   useEffect(() => {
     live.current = true;
     api.getScript(projectId)
       .then((s) => live.current && setScript(s))
-      .catch((err) => live.current && !String(err.message).startsWith('[404]') && setError(err.message))
+      .catch((err) => live.current && err.status !== 404 && setError(err.message))
       .finally(() => live.current && setLoading(false));
     return () => { live.current = false; };
   }, [projectId]);
@@ -33,11 +34,14 @@ export const useScript = (projectId: string) => {
   const run = async (name: string, action: () => Promise<void>) => {
     setBusy(name);
     setError(null);
+    setRetry(null);
     setNotice(null);
     try {
       await action();
     } catch (err: any) {
-      if (live.current) setError(err.message || 'Something went wrong.');
+      if (!live.current) return;
+      setError(err.message || 'Something went wrong.');
+      setRetry(() => () => { run(name, action); });
     } finally {
       if (live.current) setBusy(null);
     }
@@ -48,7 +52,7 @@ export const useScript = (projectId: string) => {
   };
 
   return {
-    script, loading, pkg, busy, error, notice,
+    script, loading, pkg, busy, error, retry, notice,
     // Rejects on failure, so the editor can keep the text.
     editLine: async (act: number, line: number, next: ScriptLine, expected: ScriptLine) => {
       setBusy('edit');
@@ -68,8 +72,8 @@ export const useScript = (projectId: string) => {
     extractClaims: () => run('extract', async () => {
       const added = await api.extractClaims(projectId);
       if (live.current) setNotice(added.length
-        ? `${added.length} claim${added.length === 1 ? '' : 's'} added to Research, not yet checked, with their cited reports attached.`
-        : 'Nothing to add: every checkable fact is already in your claims.');
+        ? `${added.length} fact${added.length === 1 ? '' : 's'} added to Research, not yet checked, with their cited reports attached.`
+        : 'Nothing to add: every checkable fact is already in your list.');
     }),
     uploadVisual: (shot: number, file: File) => run(`shot-${shot}`, async () => { await api.uploadAsset(projectId, shot, file); await refreshPkg(); }),
     makeMap: (shot: number) => run(`shot-${shot}`, async () => { await api.generateMap(projectId, shot); await refreshPkg(); }),

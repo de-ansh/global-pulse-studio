@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import { useFeatures } from '../../features';
 import { FactChecks } from '../FactChecks';
 import { Verdict } from '../Verdict';
-import { Alert, day, plural, useConfirm } from '../ui';
+import { Alert, day, plural, useConfirm, Working } from '../ui';
 import { ClaimProps } from './ClaimRow';
 import { CrossCheck, PrimarySources } from './ClaimFindings';
 import { Evidence } from './Evidence';
@@ -12,7 +12,7 @@ import { Evidence } from './Evidence';
 // One-click verdicts are offered only where the AI's verified quotes point clearly one way.
 const SUGGESTED: Partial<Record<string, ClaimStatus>> = { supported: 'confirmed', contradicted: 'false' };
 
-export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, onDelete }) => {
+export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, onDelete, onNext }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cache, setCache] = useState<ClaimCacheMatch | null>(null);
@@ -61,14 +61,17 @@ export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, 
         <button className="btn" disabled={busy !== null || !features.ai} onClick={() => run('ai', async () => onUpdate(await api.checkClaim(projectId, claim.id)))}>
           {busy === 'ai' ? 'Checking…' : check ? 'Check again with AI' : 'Check with AI'}
         </button>
+        {onNext && <button className="btn" onClick={onNext}>Next fact to check</button>}
       </div>
-      {claim.status_changed_at && <p className="meta">Verdict set {day(claim.status_changed_at)}</p>}
+      {busy === 'ai' && <Working label="Comparing with the sources." />}
+      {busy === 'primary' && <Working label="Searching the web." />}
+      {claim.status_changed_at && <p className="meta break-words">Verdict set {claim.status_changed_by && `by ${claim.status_changed_by}, `}{day(claim.status_changed_at)}</p>}
 
       {check && (
         <div className="space-y-2">
           <Verdict result={check} sources={Object.fromEntries(check.sources.map((s) => [s.id, s]))} />
           <p className="meta">Compared with {plural(check.sources.length, 'source')} using {check.model}, {day(check.created_at)}</p>
-          {check.claim_text !== claim.text && <p className="text-sm text-warn">The claim was edited after this check. Check it again.</p>}
+          {check.claim_text !== claim.text && <p className="text-sm text-warn">The fact was edited after this check. Check it again.</p>}
           {suggested && claim.status !== suggested && (
             <button className="btn" disabled={busy !== null} onClick={() => save({ status: suggested })}>I read the quotes: mark as {suggested}</button>
           )}
@@ -97,7 +100,7 @@ export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, 
         {primary && <PrimarySources found={primary} attached={claim.evidence.map((e) => e.url)} busy={busy !== null} onAdd={addEvidence} />}
         {cross && <CrossCheck result={cross} />}
         <FactChecks
-          subject="this claim"
+          subject="this fact"
           load={() => api.getClaimFactChecks(projectId, claim.id)}
           addedUrls={claim.evidence.map((e) => e.url)}
           onAdd={async (fc: FactCheck) => { await addEvidence(fc.url, `Fact-check: ${fc.rating} (${fc.publisher})`); }}
@@ -114,9 +117,9 @@ export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, 
       </div>
 
       <button className="btn btn-danger" disabled={busy !== null} onClick={() => ask({
-        title: 'Delete this claim?', body: 'Its evidence and notes are deleted for everyone on the team. This cannot be undone.', action: 'Delete claim',
+        title: 'Delete this fact?', body: 'Its evidence and notes are deleted for everyone on the team. This cannot be undone.', action: 'Delete fact',
         run: () => run('delete', async () => { await api.deleteClaim(projectId, claim.id); onDelete(); }),
-      })}>Delete claim</button>
+      })}>Delete fact</button>
     </div>
   );
 };

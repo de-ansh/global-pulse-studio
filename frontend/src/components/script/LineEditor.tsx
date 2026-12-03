@@ -64,7 +64,7 @@ export const LineEditor: React.FC<Props> = ({ act, line, beat, sources, state, o
             <li key={s.id}>
               <label className="flex items-start gap-2 py-2 text-sm">
                 <input type="checkbox" className="mt-0.5 w-5 h-5 shrink-0 accent-accent" checked={draft.citations.includes(s.id)} onChange={() => toggle(s.id)} />
-                <span className="min-w-0 break-words">{s.kind === 'article' ? `${s.title} (${s.outlet})` : `Claim (${s.status}): ${s.text}`}</span>
+                <span className="min-w-0 break-words">{s.kind === 'article' ? `${s.title} (${s.outlet})` : `Your fact (${s.status}): ${s.text}`}</span>
               </label>
             </li>
           ))}
