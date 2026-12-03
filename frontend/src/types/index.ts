@@ -49,6 +49,9 @@ export interface VerificationChecklistItem {
   detail: string;
 }
 
+export interface MapPlace { label: string; lat: number; lon: number; kind: 'actor' | 'chokepoint'; count: number; }
+export interface StoryMapData { total: number; mapped: number; places: MapPlace[]; }
+
 export interface EventCluster {
   id: string;
   headline: string;

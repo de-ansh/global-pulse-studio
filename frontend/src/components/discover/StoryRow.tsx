@@ -9,7 +9,7 @@ export const storyTrust = (c: EventCluster): Trust => {
   return n >= 2 ? { label: `${n} separate reports`, tone: 'ok' } : { label: 'Only one report', tone: 'warn' };
 };
 
-const SEVERITY: Record<string, Trust> = { crisis: { label: 'Crisis', tone: 'bad' }, escalating: { label: 'Escalating', tone: 'warn' } };
+export const SEVERITY: Record<string, Trust> = { crisis: { label: 'Crisis', tone: 'bad' }, escalating: { label: 'Escalating', tone: 'warn' } };
 
 // One column set, shared by the header and every row.
 export const STORY_GRID = 'xl:grid xl:grid-cols-[minmax(0,1fr)_13rem_8rem_7rem_6.5rem] xl:gap-x-6';

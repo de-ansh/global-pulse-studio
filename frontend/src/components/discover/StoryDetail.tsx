@@ -7,7 +7,7 @@ import { storyTrust } from './StoryRow';
 
 interface Props { story: EventCluster; sources: Source[]; busy: boolean; onClose: () => void; onResearch: () => void; }
 
-export const StoryDetail: React.FC<Props> = ({ story, sources, busy, onClose, onResearch }) => {
+export const StoryBody: React.FC<{ story: EventCluster; sources: Source[] }> = ({ story, sources }) => {
   const [detail, setDetail] = useState<EventCluster | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -18,16 +18,17 @@ export const StoryDetail: React.FC<Props> = ({ story, sources, busy, onClose, on
 
   const s = detail || story;
   const outlet = (id: string) => sources.find((x) => x.id === id)?.name || id;
+  const places = [...(s.chokepoints || []), ...(s.key_actors || [])].join(', ');
   const single = (s.independent_origin_count || 1) < 2;
 
   return (
-    <Dialog title={s.headline} onClose={onClose} wide footer={<button className="btn btn-primary" disabled={busy} onClick={onResearch}>Research this story</button>}>
       <div className="space-y-6">
         <div className="space-y-2">
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             <Status {...storyTrust(s)} />
             <span className="meta">{s.region}, {s.severity}, video potential {Math.round(s.explainer_score)} of 100</span>
           </div>
+          <p className="meta">{plural(s.article_count, 'report')} from {plural(s.source_count || 1, 'outlet')}{places && `. Places and people: ${places}`}</p>
           {s.summary && <p>{s.summary}</p>}
           {single && <p className="text-sm">Only one original report so far. Find a second before you treat it as fact.</p>}
           {!single && <p className="text-sm">Copies of the same agency story count as one report. Still attribute specific numbers and quotes.</p>}
@@ -61,6 +62,11 @@ export const StoryDetail: React.FC<Props> = ({ story, sources, busy, onClose, on
           </ul>
         </section>
       </div>
-    </Dialog>
   );
 };
+
+export const StoryDetail: React.FC<Props> = ({ story, sources, busy, onClose, onResearch }) => (
+  <Dialog title={story.headline} onClose={onClose} wide footer={<button className="btn btn-primary" disabled={busy} onClick={onResearch}>Research this story</button>}>
+    <StoryBody key={story.id} story={story} sources={sources} />
+  </Dialog>
+);

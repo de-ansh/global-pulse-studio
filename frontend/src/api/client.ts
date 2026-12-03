@@ -1,5 +1,6 @@
 import {
   EventCluster,
+  StoryMapData,
   ScanSummary,
   Source,
   SourceCreate,
@@ -43,6 +44,18 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface StoryQuery { severity?: string; minScore?: number; focus?: string; q?: string; minOutlets?: number; }
+
+const storyQuery = (params?: StoryQuery) => {
+  const query = new URLSearchParams();
+  if (params?.severity) query.set('severity', params.severity);
+  if (params?.minScore) query.set('min_score', params.minScore.toString());
+  if (params?.focus) query.set('focus', params.focus);
+  if (params?.q) query.set('q', params.q);
+  if (params?.minOutlets) query.set('min_outlets', params.minOutlets.toString());
+  return query;
+};
+
 export const api = {
   async me(): Promise<{ email: string | null; is_admin: boolean }> {
     return handleResponse(await fetch(`${API_BASE}/auth/me`));
@@ -54,24 +67,17 @@ export const api = {
     return handleResponse<ScanSummary>(res);
   },
 
-  async getClusters(params?: {
-    region?: string;
-    severity?: string;
-    minScore?: number;
-    focus?: string;
-    q?: string;
-    minOutlets?: number;
-    outletsFirst?: boolean;
-    limit?: number;
-    offset?: number;
-  }): Promise<EventCluster[]> {
-    const query = new URLSearchParams();
-    if (params?.region) query.set('region', params.region);
-    if (params?.severity) query.set('severity', params.severity);
-    if (params?.minScore !== undefined && params.minScore !== null) query.set('min_score', params.minScore.toString());
-    if (params?.focus) query.set('focus', params.focus);
-    if (params?.q) query.set('q', params.q);
-    if (params?.minOutlets) query.set('min_outlets', params.minOutlets.toString());
+  async getStoryMap(params: StoryQuery): Promise<StoryMapData> {
+    return handleResponse(await fetch(`${API_BASE}/radar/map?${storyQuery(params)}`));
+  },
+
+  async getLand(): Promise<{ features: { geometry: { type: string; coordinates: any[] } }[] }> {
+    return handleResponse(await fetch(`${API_BASE}/radar/map/land`));
+  },
+
+  async getClusters(params?: StoryQuery & { place?: string; outletsFirst?: boolean; limit?: number; offset?: number }): Promise<EventCluster[]> {
+    const query = storyQuery(params);
+    if (params?.place) query.set('place', params.place);
     if (params?.outletsFirst) query.set('outlets_first', 'true');
     query.set('limit', (params?.limit || 50).toString());
     if (params?.offset) query.set('offset', params.offset.toString());

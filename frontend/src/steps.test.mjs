@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { progress } from './steps.ts';
 import { errorMessage } from './errors.ts';
 import { nextLine } from './trust.ts';
+import { project, spread } from './mapLayout.ts';
 import { readParam, withParam } from './url.ts';
 
 const at = (x) => progress({ total_claims: 0, unverified_claims: 0, disputed_claims: 0, has_script: false, script_lines_open: 0, checklist: [], ...x });
@@ -45,4 +46,15 @@ test('view state in the link', () => {
   assert.equal(readParam(withParam(h, 'part', 'a b&c'), 'part'), 'a b&c');
   assert.equal(withParam(h, 'line', null), '#/studio/p1');
   assert.equal(readParam('', 'line'), null);
+});
+
+test('map markers', () => {
+  const view = { lat: 20, lon: 80, span: 50 };
+  assert.deepEqual(project(20, 80, view, 500, 400), { x: 250, y: 200 });
+  assert.ok(project(30, 90, view, 500, 400).y < 200); // north is up
+  const out = spread([{ x: 100, y: 100 }, { x: 100, y: 100 }, { x: 105, y: 102 }, { x: 0, y: 0 }], 36, 400, 400);
+  for (let i = 0; i < 4; i++) {
+    assert.ok(out[i].x >= 18 && out[i].y >= 18);
+    for (let j = i + 1; j < 4; j++) assert.ok(Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y) >= 35);
+  }
 });

@@ -1,28 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EventCluster } from '../../types';
+import { EventCluster, StoryMapData } from '../../types';
 import { api } from '../../api/client';
 
-export interface StoryFilters { q: string; severity: string; minScore: number; minOutlets: number; india: boolean; }
-export const NO_FILTERS: StoryFilters = { q: '', severity: '', minScore: 0, minOutlets: 1, india: false };
+export interface StoryFilters { q: string; severity: string; minScore: number; minOutlets: number; india: boolean; place: string; }
+export const NO_FILTERS: StoryFilters = { q: '', severity: '', minScore: 0, minOutlets: 1, india: false, place: '' };
 /** Filters as link text: only what differs from the default. Anything unreadable falls back to no filters. */
 export const formatFilters = (f: StoryFilters) => (JSON.stringify(f) === JSON.stringify(NO_FILTERS) ? '' : JSON.stringify(f));
 export const parseFilters = (text: string): StoryFilters => {
   try {
     const f = JSON.parse(text);
-    return { q: String(f.q ?? '').slice(0, 200), severity: String(f.severity ?? ''), minScore: Number(f.minScore) || 0, minOutlets: Number(f.minOutlets) || 1, india: f.india === true };
+    return { q: String(f.q ?? '').slice(0, 200), severity: String(f.severity ?? ''), minScore: Number(f.minScore) || 0, minOutlets: Number(f.minOutlets) || 1, india: f.india === true, place: String(f.place ?? '').slice(0, 100) };
   } catch {
     return NO_FILTERS;
   }
 };
 const PAGE = 20;
 
+const params = (f: StoryFilters) => ({
+  q: f.q.trim() || undefined,
+  severity: f.severity || undefined,
+  minScore: f.minScore || undefined,
+  minOutlets: f.minOutlets > 1 ? f.minOutlets : undefined,
+  focus: f.india ? 'india' : undefined,
+});
+
 const query = (f: StoryFilters, offset: number) =>
   api.getClusters({
-    q: f.q.trim() || undefined,
-    severity: f.severity || undefined,
-    minScore: f.minScore || undefined,
-    minOutlets: f.minOutlets > 1 ? f.minOutlets : undefined,
-    focus: f.india ? 'india' : undefined,
+    ...params(f),
+    place: f.place || undefined,
     outletsFirst: true,
     limit: PAGE,
     offset,
@@ -77,4 +82,22 @@ export const useStories = (filters: StoryFilters, version: number) => {
   }, [load, version]);
 
   return { stories, loading, loadingMore, hasMore, error, reload: load, loadMore };
+};
+
+/** Place counts for the current filters. The chosen place is left out, so the other places stay on the map. */
+export const useStoryMap = (filters: StoryFilters, version: number) => {
+  const [data, setData] = useState<StoryMapData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify({ ...filters, place: '' });
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      api.getStoryMap(params(JSON.parse(key)))
+        .then((d) => { if (live) { setData(d); setError(null); } })
+        .catch((err) => live && setError(err.message));
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [key, version, attempt]);
+  return { data, error, retry: () => setAttempt((n) => n + 1) };
 };

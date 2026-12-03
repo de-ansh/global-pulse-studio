@@ -316,3 +316,37 @@ async def test_clusters_search_outlet_order_and_paging(client: AsyncClient, db_s
     assert await ids(q="100%") == ["solo"]  # % is literal, not a wildcard
     pages = [await ids(outlets_first=True, limit=1, offset=o) for o in range(3)]
     assert sorted(p[0] for p in pages) == ["shared", "solo", "solo2"]
+
+
+@pytest.mark.asyncio
+async def test_map_counts_match_the_place_filter(client: AsyncClient, db_session):
+    from app.models.event import EventCluster
+
+    db_session.add_all([
+        EventCluster(id="army", headline="Drill", key_actors=["China (PLA)", "China"], chokepoints=["Taiwan Strait"]),
+        EventCluster(id="isro", headline="Launch", key_actors=["ISRO", "NATO"]),
+        EventCluster(id="lac", headline="Patrol", key_actors=["India"], chokepoints=["Line of Actual Control (LAC)"], severity="crisis"),
+        EventCluster(id="none", headline="Summit", key_actors=["NATO"]),
+        EventCluster(id="null", headline="Empty", key_actors=None, chokepoints=None),
+    ])
+    await db_session.commit()
+
+    data = (await client.get("/api/radar/map")).json()
+    assert (data["total"], data["mapped"]) == (5, 3)
+    counts = {p["label"]: p["count"] for p in data["places"]}
+    assert counts == {"China": 1, "India": 2, "Taiwan Strait": 1, "Line of Actual Control (LAC)": 1}  # one story, one count
+    for label, count in counts.items():
+        rows = (await client.get("/api/radar/clusters", params={"place": label})).json()
+        assert len(rows) == count, label
+    assert (await client.get("/api/radar/clusters", params={"place": "Atlantis"})).json() == []
+    assert (await client.get("/api/radar/map", params={"severity": "crisis"})).json()["total"] == 1
+    india = (await client.get("/api/radar/map", params={"focus": "india"})).json()
+    assert india["total"] == len((await client.get("/api/radar/clusters", params={"focus": "india"})).json())
+
+
+@pytest.mark.asyncio
+async def test_map_needs_sign_in(client: AsyncClient):
+    assert (await client.get("/api/radar/map/land")).json()["type"] == "FeatureCollection"
+    client.cookies.clear()
+    assert (await client.get("/api/radar/map")).status_code == 401
+    assert (await client.get("/api/radar/map/land")).status_code == 401
