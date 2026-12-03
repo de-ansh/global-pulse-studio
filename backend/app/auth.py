@@ -92,6 +92,10 @@ def _allowed(email: str) -> bool:
     return email.lower() in {e.lower() for e in settings.AUTH_ALLOWED_EMAILS}
 
 
+def is_admin(email: Optional[str]) -> bool:
+    return bool(email) and email.lower() in {e.lower() for e in settings.ADMIN_EMAILS}
+
+
 def session_email(request: Request) -> Optional[str]:
     if not configured():  # an empty SESSION_SECRET would make cookies forgeable
         return None
@@ -218,7 +222,8 @@ async def _identify(request: Request, code: str, state: str, error: str) -> str:
 
 @router.get("/me")
 async def me(request: Request):
-    return {"email": session_email(request)}
+    email = session_email(request)
+    return {"email": email, "is_admin": is_admin(email)}
 
 
 @router.get("/logout")

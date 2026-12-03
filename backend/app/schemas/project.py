@@ -137,6 +137,7 @@ class ProjectResponse(BaseModel):
     status: str
     selected_angle: Optional[str] = None
     cluster_id: Optional[str] = None
+    owner_email: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

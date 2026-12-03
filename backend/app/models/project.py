@@ -29,6 +29,7 @@ class Project(Base):
     status: Mapped[str] = mapped_column(String(32), default="concept")  # concept, researching, scripting, archived
     selected_angle: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     cluster_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    owner_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)  # None: created before sign-in
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

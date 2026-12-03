@@ -47,7 +47,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export const api = {
-  async me(): Promise<{ email: string | null }> {
+  async me(): Promise<{ email: string | null; is_admin: boolean }> {
     return handleResponse(await fetch(`${API_BASE}/auth/me`));
   },
 

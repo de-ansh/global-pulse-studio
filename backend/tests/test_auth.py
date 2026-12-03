@@ -87,7 +87,7 @@ async def test_signed_out_browser_gets_the_login_page(client: AsyncClient, googl
     page = await client.get("/api/auth/login")
     assert page.status_code == 200 and 'href="/api/auth/google"' in page.text
     assert "set-cookie" not in page.headers  # viewing the page never disturbs a login in progress
-    assert (await client.get("/api/auth/me")).json() == {"email": None}
+    assert (await client.get("/api/auth/me")).json() == {"email": None, "is_admin": False}
 
 
 @pytest.mark.asyncio
@@ -116,7 +116,7 @@ async def test_full_sign_in_then_sign_out(client: AsyncClient, google):
     assert sent["code"] == ["auth-code"] and sent["code_verifier"][0]
 
     assert (await client.get("/api/projects")).status_code == 200
-    assert (await client.get("/api/auth/me")).json() == {"email": "editor@example.com"}
+    assert (await client.get("/api/auth/me")).json() == {"email": "editor@example.com", "is_admin": False}
 
     await client.get("/api/auth/logout")
     assert (await client.get("/api/projects")).status_code == 401
