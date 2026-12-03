@@ -116,6 +116,23 @@ class ScriptResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ScriptLine(BaseModel):
+    kind: Literal["fact", "analysis", "transition"]
+    narration: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+    citations: List[str] = Field(default_factory=list, max_length=100)
+
+
+class ScriptLineSeen(BaseModel):
+    """The line as the editor saw it; not validated like new text, because the writer may have produced anything."""
+    kind: str
+    narration: str
+    citations: List[str] = []
+
+
+class ScriptLineUpdate(ScriptLine):
+    expected: ScriptLineSeen
+
+
 class NarrativeAngleOption(BaseModel):
     angle_type: str  # e.g., 'resource_economic', 'historical_grievance', 'deterrence_game_theory'
     title: str

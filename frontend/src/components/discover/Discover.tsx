@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { EventCluster, Source } from '../../types';
+import { Alert, Empty, Skeleton } from '../ui';
+import { StoryDetail } from './StoryDetail';
+import { StoryRow } from './StoryRow';
+import { NO_FILTERS, StoryFilters, useStories } from './useStories';
+
+interface Props {
+  version: number; // bump to refetch after a scan or a feed deletion
+  sources: Source[];
+  onResearch: (story: EventCluster) => void;
+  onNewProject: () => void;
+  isCreating: boolean;
+  onScan: () => void;
+  isScanning: boolean;
+}
+
+export const Discover: React.FC<Props> = ({ version, sources, onResearch, onNewProject, isCreating, onScan, isScanning }) => {
+  const [filters, setFilters] = useState<StoryFilters>(NO_FILTERS);
+  const [showFilters, setShowFilters] = useState(false);
+  const [open, setOpen] = useState<EventCluster | null>(null);
+  const { stories, loading, loadingMore, hasMore, error, reload, loadMore } = useStories(filters, version);
+  const set = (patch: Partial<StoryFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const { q, ...rest } = filters;
+  const active = [rest.severity, rest.minScore, rest.minOutlets > 1, rest.india].filter(Boolean).length;
+  const filtered = active > 0 || q.trim() !== '';
+  const empty = !loading && !error && stories.length === 0;
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div>
+          <h1>Discover stories</h1>
+          <p className="mt-2 text-muted max-w-prose">Pick a story to research. Those reported by more than one outlet come first.</p>
+        </div>
+        <div className="flex flex-wrap gap-3 shrink-0">
+          <button className="btn" onClick={onNewProject}>New project</button>
+          <button className="btn" onClick={onScan} disabled={isScanning}>{isScanning ? 'Fetching news…' : 'Fetch news'}</button>
+        </div>
+      </header>
+
+      <div className="space-y-4">
+        <div className="flex gap-3">
+          <input type="search" className="field flex-1 min-w-0" aria-label="Search all stories" placeholder="Search by headline, place, actor or outlet" value={q} maxLength={200} onChange={(e) => set({ q: e.target.value })} />
+          <button className="btn" aria-expanded={showFilters} aria-controls="story-filters" onClick={() => setShowFilters((v) => !v)}>
+            Filters{active > 0 && ` (${active})`}
+          </button>
+        </div>
+        {showFilters && (
+          <div id="story-filters" className="panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <label><span className="label">Severity</span>
+              <select className="field" value={filters.severity} onChange={(e) => set({ severity: e.target.value })}>
+                <option value="">Any</option><option value="crisis">Crisis</option><option value="escalating">Escalating</option><option value="routine">Routine</option>
+              </select>
+            </label>
+            <label><span className="label">Outlets</span>
+              <select className="field" value={filters.minOutlets} onChange={(e) => set({ minOutlets: Number(e.target.value) })}>
+                <option value={1}>Any</option><option value={2}>2 or more</option><option value={3}>3 or more</option>
+              </select>
+            </label>
+            <label><span className="label">Video potential</span>
+              <select className="field" value={filters.minScore} onChange={(e) => set({ minScore: Number(e.target.value) })}>
+                <option value={0}>Any</option><option value={35}>35 or more</option><option value={50}>50 or more</option><option value={70}>70 or more</option>
+              </select>
+            </label>
+            <label><span className="label">Region</span>
+              <select className="field" value={filters.india ? 'india' : ''} onChange={(e) => set({ india: e.target.value === 'india' })}>
+                <option value="">Everywhere</option><option value="india">India focus</option>
+              </select>
+            </label>
+            {active > 0 && <button className="btn-text justify-self-start" onClick={() => setFilters({ ...NO_FILTERS, q })}>Clear filters</button>}
+          </div>
+        )}
+      </div>
+
+      {error && <Alert>Could not load stories: {error} <button className="btn-text" onClick={stories.length ? loadMore : reload}>Try again</button></Alert>}
+      {loading ? (
+        <Skeleton label="Loading stories" />
+      ) : empty ? (
+        filtered ? (
+          <Empty title="No stories match">
+            <p>Try a shorter search or fewer filters.</p>
+            <button className="btn" onClick={() => setFilters(NO_FILTERS)}>Clear search and filters</button>
+          </Empty>
+        ) : (
+          <Empty title="No stories yet">
+            <p>Fetch the latest news from your feeds to get started.</p>
+            <button className="btn btn-primary" onClick={onScan} disabled={isScanning}>{isScanning ? 'Fetching news…' : 'Fetch news'}</button>
+          </Empty>
+        )
+      ) : (
+        <ul className="divide-y divide-line border-y border-line">
+          {stories.map((s) => <StoryRow key={s.id} story={s} busy={isCreating} onResearch={() => onResearch(s)} onOpen={() => setOpen(s)} />)}
+        </ul>
+      )}
+      {!loading && hasMore && <button className="btn" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more stories'}</button>}
+      {open && <StoryDetail story={open} sources={sources} busy={isCreating} onClose={() => setOpen(null)} onResearch={() => { setOpen(null); onResearch(open); }} />}
+    </div>
+  );
+};

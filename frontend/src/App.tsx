@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
-import { EventRadar } from './components/radar/EventRadar';
-import { IndiaDesk } from './components/india/IndiaDesk';
-import { WarRoom } from './components/warroom/WarRoom';
-import { StoryStudio } from './components/studio/StoryStudio';
-import { SourcesManager } from './components/sources/SourcesManager';
+import { NewProjectDialog } from './components/NewProjectDialog';
+import { Discover } from './components/discover/Discover';
+import { Research } from './components/research/Research';
+import { ScriptScreen } from './components/script/ScriptScreen';
+import { Feeds } from './components/feeds/Feeds';
 import { Toast, ToastMessage } from './components/Toast';
+import { Alert, Empty, Skeleton, useConfirm } from './components/ui';
 import { EventCluster, Project, Source, SourceCreate } from './types';
 import { api } from './api/client';
 
 const TABS: ActiveTab[] = ['radar', 'warroom', 'studio', 'sources']; // old #/india links fall back to Discover
-const CLUSTER_PAGE = 50;
 
 // URL hash mirrors the view (#/warroom/proj_123) so refresh, bookmarks and back/forward work.
 const parseHash = (): { tab: ActiveTab; projectId: string | null } => {
@@ -21,11 +21,9 @@ const parseHash = (): { tab: ActiveTab; projectId: string | null } => {
   };
 };
 
-export const App: React.FC = () => {
+export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> = ({ me }) => {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => parseHash().tab);
-  const [clusters, setClusters] = useState<EventCluster[]>([]);
-  const [loadingClusters, setLoadingClusters] = useState(false);
-  const [hasMoreClusters, setHasMoreClusters] = useState(false);
+  const [storyVersion, setStoryVersion] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => parseHash().projectId);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
@@ -38,7 +36,10 @@ export const App: React.FC = () => {
   const [isFindingContradictions, setIsFindingContradictions] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [indiaFocus, setIndiaFocus] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const { ask, dialog: confirmDialog } = useConfirm();
 
   const addToast = (type: 'success' | 'error' | 'info', title: string, description?: string) => {
     const id = Math.random().toString(36).substring(2, 9);
@@ -52,35 +53,11 @@ export const App: React.FC = () => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Initial Data Load
-  const fetchClusters = async () => {
-    setLoadingClusters(true);
-    try {
-      const data = await api.getClusters({ limit: CLUSTER_PAGE });
-      setClusters(data);
-      setHasMoreClusters(data.length === CLUSTER_PAGE);
-    } catch (err: any) {
-      console.error('Failed to load clusters:', err);
-      addToast('error', 'Cluster Retrieval Failed', err.message);
-    } finally {
-      setLoadingClusters(false);
-    }
-  };
-
-  const loadMoreClusters = async () => {
-    try {
-      const data = await api.getClusters({ limit: CLUSTER_PAGE, offset: clusters.length });
-      setClusters((prev) => [...prev, ...data.filter((c) => !prev.some((p) => p.id === c.id))]);
-      setHasMoreClusters(data.length === CLUSTER_PAGE);
-    } catch (err: any) {
-      addToast('error', 'Cluster Retrieval Failed', err.message);
-    }
-  };
-
   const fetchProjects = async (selectLatestId?: string) => {
     try {
       const data = await api.getProjects();
       setProjects(data);
+      setProjectsLoaded(true);
       if (selectLatestId) {
         setActiveProjectId(selectLatestId);
       } else if (!activeProjectId && data.length > 0) {
@@ -88,7 +65,7 @@ export const App: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Failed to load projects:', err);
-      addToast('error', 'Project List Failed', err.message);
+      setProjectError(err.message);
     }
   };
 
@@ -109,14 +86,13 @@ export const App: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Failed to load sources:', err);
-      addToast('error', 'Source List Failed', err.message);
+      addToast('error', 'Feeds not loaded', err.message);
     } finally {
       setLoadingSources(false);
     }
   };
 
   useEffect(() => {
-    fetchClusters();
     fetchProjects();
     fetchSources();
     const onHashChange = () => {
@@ -135,8 +111,9 @@ export const App: React.FC = () => {
 
   // Fetch full details of active project whenever activeProjectId changes
   useEffect(() => {
+    setProjectError(null);
+    setActiveProject((prev) => (prev?.id === activeProjectId ? prev : null)); // never show the previous project as this one
     if (!activeProjectId) {
-      setActiveProject(null);
       return;
     }
 
@@ -148,12 +125,15 @@ export const App: React.FC = () => {
       .catch((err) => {
         if (!current) return;
         console.error('Failed to fetch full project details:', err);
-        addToast('error', 'Project Load Error', err.message);
+        setProjectError(err.message);
       });
     return () => {
       current = false;
     };
   }, [activeProjectId]);
+
+  // A slow action must not bring back a project the user has left.
+  const keepIfActive = (updated: Project) => setActiveProject((prev) => (prev?.id === updated.id ? updated : prev));
 
   // Actions
   const handleScan = async () => {
@@ -162,14 +142,14 @@ export const App: React.FC = () => {
       const summary = await api.scanFeeds();
       addToast(
         'success',
-        'News Fetched',
+        'News fetched',
         `${summary.new_articles_ingested} new articles, ${summary.clusters_created_or_updated} stories updated.`
       );
-      await fetchClusters();
+      setStoryVersion((v) => v + 1);
       await fetchSources();
     } catch (err: any) {
       console.error('Feed scan failed:', err);
-      addToast('error', 'Feed Scan Failed', err.message);
+      addToast('error', 'News not fetched', err.message);
     } finally {
       setIsScanning(false);
     }
@@ -193,7 +173,7 @@ export const App: React.FC = () => {
     if (existing) {
       setActiveProjectId(existing.id);
       setActiveTab('warroom');
-      addToast('info', 'Project Reopened', `You already have a project on "${existing.title}".`);
+      addToast('info', 'Project reopened', `You already have a project on "${existing.title}".`);
       return;
     }
     setIsCreatingProject(true);
@@ -205,31 +185,21 @@ export const App: React.FC = () => {
       });
       await fetchProjects(newProj.id);
       setActiveTab('warroom');
-      addToast('success', 'Project Created', `Now researching "${newProj.title}".`);
+      addToast('success', 'Project created', `Now researching "${newProj.title}".`);
     } catch (err: any) {
       console.error('Failed to create project:', err);
-      addToast('error', 'Creation Failed', err.message);
+      addToast('error', 'Project not created', err.message);
     } finally {
       setIsCreatingProject(false);
     }
   };
 
-  const handleNewProjectPrompt = async () => {
-    const title = window.prompt('Enter Documentary Essay Project Title:');
-    if (!title || !title.trim()) return;
-
-    try {
-      const newProj = await createInitializedProject({
-        title: title.trim(),
-        target_duration_mins: 18,
-      });
-      await fetchProjects(newProj.id);
-      setActiveTab('warroom');
-      addToast('success', 'Project Created', `Now researching "${newProj.title}".`);
-    } catch (err: any) {
-      console.error('Failed to create project:', err);
-      addToast('error', 'Creation Failed', err.message);
-    }
+  const handleNewProject = async (title: string) => {
+    const newProj = await createInitializedProject({ title, target_duration_mins: 18 });
+    setNewProjectOpen(false);
+    await fetchProjects(newProj.id);
+    setActiveTab('warroom');
+    addToast('success', 'Project created', title);
   };
 
   const handleRefreshDossier = async () => {
@@ -238,11 +208,11 @@ export const App: React.FC = () => {
     try {
       await api.generateDossier(activeProject.id);
       const updated = await api.getProject(activeProject.id);
-      setActiveProject(updated);
-      addToast('success', 'Research Updated', 'Timeline, stakeholders and sources refreshed.');
+      keepIfActive(updated);
+      addToast('success', 'Research updated', 'Timeline, stakeholders and sources refreshed.');
     } catch (err: any) {
       console.error('Failed to refresh dossier:', err);
-      addToast('error', 'Dossier Synthesis Failed', err.message);
+      addToast('error', 'Research not refreshed', err.message);
     } finally {
       setIsRefreshingDossier(false);
     }
@@ -253,16 +223,16 @@ export const App: React.FC = () => {
     setIsFindingContradictions(true);
     try {
       const dossier = await api.findContradictions(activeProject.id);
-      setActiveProject(await api.getProject(activeProject.id));
+      keepIfActive(await api.getProject(activeProject.id));
       addToast(
         dossier.contradictions.length ? 'success' : 'info',
-        'Reports Compared',
+        'Reports compared',
         dossier.contradictions.length
           ? `${dossier.contradictions.length} verified disagreement(s) found.`
           : 'No factual disagreements found between the reports.'
       );
     } catch (err: any) {
-      addToast('error', 'Comparison Failed', err.message);
+      addToast('error', 'Reports not compared', err.message);
     } finally {
       setIsFindingContradictions(false);
     }
@@ -274,11 +244,11 @@ export const App: React.FC = () => {
     try {
       await api.generateOutline(activeProject.id);
       const updated = await api.getProject(activeProject.id);
-      setActiveProject(updated);
-      addToast('success', 'Outline Updated', 'Five-act outline refreshed.');
+      keepIfActive(updated);
+      addToast('success', 'Outline updated', 'Five-act outline refreshed.');
     } catch (err: any) {
       console.error('Failed to generate outline:', err);
-      addToast('error', 'Outline Generation Failed', err.message);
+      addToast('error', 'Outline not generated', err.message);
     } finally {
       setIsGeneratingOutline(false);
     }
@@ -291,11 +261,11 @@ export const App: React.FC = () => {
       // Re-generate outline calibrated to this lens
       await api.generateOutline(activeProject.id);
       const updated = await api.getProject(activeProject.id);
-      setActiveProject(updated);
-      addToast('success', 'Angle Selected', angleTitle);
+      keepIfActive(updated);
+      addToast('success', 'Angle selected', angleTitle);
     } catch (err: any) {
       console.error('Failed to set angle:', err);
-      addToast('error', 'Angle Selection Failed', err.message);
+      addToast('error', 'Angle not changed', err.message);
     }
   };
 
@@ -305,11 +275,11 @@ export const App: React.FC = () => {
       await api.updateProject(activeProject.id, { target_duration_mins: mins });
       await api.generateOutline(activeProject.id);
       const updated = await api.getProject(activeProject.id);
-      setActiveProject(updated);
-      addToast('info', 'Length Updated', `Target length is now ${mins} minutes.`);
+      keepIfActive(updated);
+      addToast('info', 'Length updated', `Target length is now ${mins} minutes.`);
     } catch (err: any) {
       console.error('Failed to update duration:', err);
-      addToast('error', 'Runtime Update Failed', err.message);
+      addToast('error', 'Length not changed', err.message);
     }
   };
 
@@ -323,10 +293,10 @@ export const App: React.FC = () => {
       } catch {
         // ignore: only affects first-visit auto-seeding
       }
-      addToast('success', 'Default Feeds Added', `${data.length} news feeds are set up.`);
+      addToast('success', 'Default feeds added', `${data.length} news feeds are set up.`);
     } catch (err: any) {
       console.error('Failed to seed feeds:', err);
-      addToast('error', 'Seeding Failed', err.message);
+      addToast('error', 'Feeds not added', err.message);
     } finally {
       setIsSeeding(false);
     }
@@ -335,152 +305,155 @@ export const App: React.FC = () => {
   const handleCreateSource = async (sourceData: SourceCreate) => {
     const newSrc = await api.createSource(sourceData);
     setSources((prev) => [...prev, newSrc]);
-    addToast('success', 'Source Added', `Registered "${newSrc.name}".`);
+    addToast('success', 'Feed added', newSrc.name);
   };
 
   const handleUpdateSource = async (sourceId: string, { id: _id, ...data }: SourceCreate) => {
     const updated = await api.updateSource(sourceId, data);
     setSources((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-    addToast('success', 'Source Updated', updated.name);
+    addToast('success', 'Feed updated', updated.name);
   };
 
   const handleToggleSource = async (source: Source) => {
     try {
       const updated = await api.updateSource(source.id, { is_active: !source.is_active });
       setSources((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      addToast('info', updated.is_active ? 'Source Resumed' : 'Source Paused', updated.name);
+      addToast('info', updated.is_active ? 'Feed resumed' : 'Feed paused', updated.name);
     } catch (err: any) {
-      addToast('error', 'Source Update Failed', err.message);
+      addToast('error', 'Feed not updated', err.message);
     }
   };
 
-  const handleDeleteSource = async (source: Source) => {
-    if (!window.confirm(`Delete "${source.name}" and all its ingested articles?`)) return;
-    try {
-      await api.deleteSource(source.id);
-      setSources((prev) => prev.filter((s) => s.id !== source.id));
-      addToast('success', 'Source Deleted', source.name);
-      fetchClusters(); // its articles (and clusters only it covered) are gone
-    } catch (err: any) {
-      addToast('error', 'Source Deletion Failed', err.message);
-    }
+  const handleDeleteSource = (source: Source) =>
+    ask({
+      title: `Delete ${source.name}?`,
+      body: 'All its articles are deleted too, for everyone on the team. This cannot be undone.',
+      action: 'Delete feed',
+      run: async () => {
+        try {
+          await api.deleteSource(source.id);
+          setSources((prev) => prev.filter((s) => s.id !== source.id));
+          addToast('success', 'Feed deleted', source.name);
+          setStoryVersion((v) => v + 1); // its articles (and stories only it covered) are gone
+        } catch (err: any) {
+          addToast('error', 'Feed not deleted', err.message);
+        }
+      },
+    });
+
+  const handleDeleteProject = () => {
+    const doomed = activeProject;
+    if (!doomed) return;
+    ask({
+      title: 'Delete this project?',
+      body: `“${doomed.title}”, with its research, claims and script, is deleted for everyone on the team. This cannot be undone.`,
+      action: 'Delete project',
+      run: async () => {
+        try {
+          await api.deleteProject(doomed.id);
+          const remaining = projects.filter((p) => p.id !== doomed.id);
+          setProjects(remaining);
+          setActiveProjectId((id) => (id === doomed.id ? remaining[0]?.id ?? null : id));
+          addToast('success', 'Project deleted', doomed.title);
+        } catch (err: any) {
+          addToast('error', 'Project not deleted', err.message);
+        }
+      },
+    });
   };
 
-  const handleDeleteProject = async () => {
-    if (!activeProject) return;
-    if (!window.confirm(`Delete project "${activeProject.title}"? This cannot be undone.`)) return;
-    try {
-      await api.deleteProject(activeProject.id);
-      const remaining = projects.filter((p) => p.id !== activeProject.id);
-      setProjects(remaining);
-      setActiveProjectId(remaining[0]?.id ?? null);
-      addToast('success', 'Project Deleted', activeProject.title);
-    } catch (err: any) {
-      addToast('error', 'Project Deletion Failed', err.message);
-    }
+  const context = {
+    projects,
+    onSelectProject: setActiveProjectId,
+    onNewProject: () => setNewProjectOpen(true),
+    onDeleteProject: handleDeleteProject,
+    canDelete: !!activeProject && (me.is_admin || (!!me.email && activeProject.owner_email === me.email)),
+    outletName: (id: string) => sources.find((s) => s.id === id)?.name || id,
   };
 
   return (
-    <div className="min-h-screen bg-[#070B12] text-slate-100 flex flex-col bg-grid-pattern selection:bg-cyan-500/20 selection:text-cyan-200">
-      {/* Top HUD Navigation Header */}
-      <Navbar
-        activeTab={activeTab}
-        onTabChange={(t) => setActiveTab(t)}
-        isScanning={isScanning}
-        onScan={handleScan}
-        projects={projects}
-        activeProject={activeProject}
-        onSelectProject={(id) => setActiveProjectId(id)}
-        onNewProject={handleNewProjectPrompt}
-        onDeleteProject={handleDeleteProject}
-      />
+    <div className="min-h-screen">
+      {/* A button, not #main: the hash holds the current view. */}
+      <button className="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2" onClick={() => document.getElementById('main')?.focus()}>Skip to content</button>
+      <Navbar activeTab={activeTab} onTabChange={setActiveTab} email={me.email} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-4">
+      <main id="main" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 outline-none">
         {activeTab === 'radar' && (
-          <div role="group" aria-label="Story filter" className="inline-flex p-1 rounded-xl bg-slate-900/80 border border-slate-800 text-xs">
-            {[
-              { on: false, label: 'All stories' },
-              { on: true, label: 'India focus' },
-            ].map(({ on, label }) => (
-              <button
-                key={label}
-                onClick={() => setIndiaFocus(on)}
-                aria-pressed={indiaFocus === on}
-                className={`px-3 py-1.5 rounded-lg transition ${indiaFocus === on ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {activeTab === 'radar' && !indiaFocus && (
-          <EventRadar
-            clusters={clusters}
-            loading={loadingClusters}
-            onRefresh={fetchClusters}
-            hasMore={hasMoreClusters}
-            onLoadMore={loadMoreClusters}
-            onOpenWarRoom={handleCreateProjectFromCluster}
-            isCreatingProject={isCreatingProject}
-            onScanFeeds={handleScan}
+          <Discover
+            version={storyVersion}
+            sources={sources}
+            onResearch={handleCreateProjectFromCluster}
+            onNewProject={context.onNewProject}
+            isCreating={isCreatingProject}
+            onScan={handleScan}
             isScanning={isScanning}
           />
         )}
-
-        {activeTab === 'radar' && indiaFocus && (
-          <IndiaDesk
-            onOpenWarRoom={handleCreateProjectFromCluster}
-            isCreatingProject={isCreatingProject}
-            onScanFeeds={handleScan}
-            isScanning={isScanning}
-          />
-        )}
-
-        {activeTab === 'warroom' && (
-          <WarRoom
-            project={activeProject}
-            onRefreshDossier={handleRefreshDossier}
-            isRefreshing={isRefreshingDossier}
-            onProceedToStudio={() => setActiveTab('studio')}
-            onUpdateDuration={handleUpdateDuration}
-            onSwitchToRadar={() => setActiveTab('radar')}
-            onFindContradictions={handleFindContradictions}
-            isFindingContradictions={isFindingContradictions}
-          />
-        )}
-
-        {activeTab === 'studio' && (
-          <StoryStudio
-            project={activeProject}
-            onRefreshOutline={handleRefreshOutline}
-            isGeneratingOutline={isGeneratingOutline}
-            onSelectAngle={handleSelectAngle}
-            onSwitchToRadar={() => setActiveTab('radar')}
-          />
-        )}
-
         {activeTab === 'sources' && (
-          <SourcesManager
+          <Feeds
             sources={sources}
             loading={loadingSources}
-            onRefresh={fetchSources}
             onSeedDefaults={handleSeedDefaults}
             isSeeding={isSeeding}
-            onCreateSource={handleCreateSource}
-            onUpdateSource={handleUpdateSource}
-            onToggleSource={handleToggleSource}
-            onDeleteSource={handleDeleteSource}
+            onCreate={handleCreateSource}
+            onUpdate={handleUpdateSource}
+            onToggle={handleToggleSource}
+            onDelete={handleDeleteSource}
           />
         )}
+        {(activeTab === 'warroom' || activeTab === 'studio') &&
+          (projectError ? (
+            <div className="space-y-4">
+              <h1>{activeTab === 'warroom' ? 'Research' : 'Script'}</h1>
+              <Alert>Could not open the project: {projectError}</Alert>
+              <div className="flex flex-wrap gap-3">
+                <button className="btn" onClick={() => window.location.reload()}>Try again</button>
+                <button className="btn" onClick={() => { setActiveProjectId(null); setActiveTab('radar'); }}>Go to Discover</button>
+              </div>
+            </div>
+          ) : !activeProject ? (
+            activeProjectId || !projectsLoaded ? (
+              <Skeleton label="Loading project" />
+            ) : (
+              <div>
+                <h1>{activeTab === 'warroom' ? 'Research' : 'Script'}</h1>
+                <Empty title="No project yet">
+                  <p>Pick a story to research, or start from your own topic.</p>
+                  <div className="flex flex-wrap gap-3">
+                    <button className="btn btn-primary" onClick={() => setActiveTab('radar')}>Discover stories</button>
+                    <button className="btn" onClick={context.onNewProject}>New project</button>
+                  </div>
+                </Empty>
+              </div>
+            )
+          ) : activeTab === 'warroom' ? (
+            <Research
+              {...context}
+              project={activeProject}
+              onRefresh={handleRefreshDossier}
+              isRefreshing={isRefreshingDossier}
+              onWriteScript={() => setActiveTab('studio')}
+              onUpdateDuration={handleUpdateDuration}
+              onFindDisagreements={handleFindContradictions}
+              isFinding={isFindingContradictions}
+            />
+          ) : (
+            <ScriptScreen
+              key={activeProject.id}
+              {...context}
+              project={activeProject}
+              onRefreshOutline={handleRefreshOutline}
+              isGeneratingOutline={isGeneratingOutline}
+              onSelectAngle={handleSelectAngle}
+            />
+          ))}
       </main>
-
-      <footer className="mt-auto border-t border-slate-900 px-6 py-4 text-[11px] text-slate-500 flex items-center justify-between gap-2 max-w-7xl mx-auto w-full">
-        <span>Global Pulse Studio</span>
-        <a href="/docs" target="_blank" rel="noreferrer" className="hover:text-slate-300">API docs</a>
+      <footer className="max-w-6xl mx-auto px-4 sm:px-6 py-6 meta">
+        <a href="/docs" target="_blank" rel="noreferrer" className="link">API docs</a>
       </footer>
 
-      {/* Feedback Toasts */}
+      {newProjectOpen && <NewProjectDialog onCreate={handleNewProject} onClose={() => setNewProjectOpen(false)} />}
+      {confirmDialog}
       <Toast toasts={toasts} onDismiss={removeToast} />
     </div>
   );

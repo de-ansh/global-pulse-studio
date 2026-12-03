@@ -134,6 +134,7 @@ export type SupportVerdictType = 'supported' | 'partly_supported' | 'contradicte
 export interface SupportResult {
   verdict: SupportVerdictType;
   explanation: string;
+  numerical_warning?: string;
   quotes: { source_id: string; quote: string }[]; // verified verbatim against the source by the backend
 }
 
@@ -267,10 +268,13 @@ export interface ScriptSource {
   status?: ClaimStatus;
 }
 
-export interface ScriptBeat {
+export interface ScriptLine {
   kind: 'fact' | 'analysis' | 'transition';
   narration: string;
   citations: string[];
+}
+
+export interface ScriptBeat extends ScriptLine {
   broll?: string;
   issues?: string[]; // set by the backend's citation check
   support?: SupportResult; // set by the AI citation check

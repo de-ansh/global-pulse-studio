@@ -123,11 +123,11 @@ def _page(message: str = "", status: int = 200) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in - Global Pulse Studio</title><style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b12;color:#f1f5f9;font-family:system-ui,sans-serif}}
-main{{text-align:center;padding:2rem;max-width:26rem}} p{{color:#fbbf24;overflow-wrap:anywhere}}
-.button{{display:inline-block;margin-top:1rem;padding:.75rem 1.5rem;border-radius:.5rem;background:#22d3ee;color:#020617;font-weight:600;text-decoration:none}}
-.button:focus-visible{{outline:3px solid #fff;outline-offset:3px}}
-</style></head><body><main><h1>Global Pulse Studio</h1>{note}{action}</main></body></html>""",
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#e9eef3;font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}}
+main{{box-sizing:border-box;width:100%;max-width:26rem;padding:2rem 1.5rem}} h1{{margin:0;font-size:1.875rem;line-height:1.2}} p{{margin:.75rem 0 0;color:#a3b0bd;overflow-wrap:anywhere}} p[role=alert]{{color:#f2bf66}}
+.button{{display:inline-flex;align-items:center;min-height:44px;margin-top:1.5rem;padding:0 1.25rem;border-radius:.375rem;background:#62cfea;color:#0b0f14;font-weight:700;text-decoration:none}}
+.button:hover{{background:#8addf2}} .button:focus-visible{{outline:2px solid #62cfea;outline-offset:3px}}
+</style></head><body><main><h1>Global Pulse Studio</h1><p>Turn news coverage into sourced documentary scripts.</p>{note}{action}</main></body></html>""",
         status_code=status, headers={"Cache-Control": "no-store"})
 
 

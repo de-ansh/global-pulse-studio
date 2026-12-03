@@ -8,19 +8,19 @@ Global Pulse Studio transforms noisy international reporting into structured doc
 
 ## Features
 
-1. **Event Radar & Signals Engine**:
+1. **Discover**:
    - Ingests wire reports (Reuters, BBC, Al Jazeera) and policy think tanks (CFR, CSIS).
    - Deduplicates identical reporting across syndicates with SHA-256 canonical hashing.
    - Computes an **Explainer Score** (0–100) based on strategic keywords, maritime chokepoints, multi-actor friction, and source diversity.
    - Categorizes events by severity: `crisis`, `escalating`, `routine`.
 
-2. **War Room (Dossier Canvas)**:
+2. **Research**:
    - Compiles chronological escalation timelines with direct links to primary reporting.
    - Maps key actors, defense alliances, and strategic priorities.
    - Highlights critical maritime passages, canals, and land corridors.
    - Surfaces contradictions and conflicting narratives across state media and independent OSINT.
 
-3. **Story Studio & Script Outliner**:
+3. **Script**:
    - Suggests 4 template video essay hooks & narrative angles (filled with the actors and chokepoints detected in coverage; writing prompts, not analysis):
      - *The Resource & Supply Chain War*
      - *The Historical Grievance / Unresolved Border Angle*
@@ -85,7 +85,7 @@ echo 'GPS_FACTCHECK_API_KEY=your-key' >> backend/.env
 Without a key the app still works; the fact-check panel explains how to enable it.
 
 ### Optional: Write Cited Narration Scripts (Gemini)
-Story Studio can write a full narration script from the event's reports and your Claim Ledger. Every factual line must cite one of those sources; citations are verified in code and unsupported lines are flagged `[NEEDS SOURCE]`. Get a key from [Google AI Studio](https://aistudio.google.com/apikey), then:
+The Script screen can write a full narration script from the event's reports and your claims. Every factual line must cite one of those sources; citations are verified in code and unsupported lines are flagged `[NEEDS SOURCE]`. Get a key from [Google AI Studio](https://aistudio.google.com/apikey), then:
 ```bash
 echo 'GPS_GEMINI_API_KEY=your-key' >> backend/.env
 # optional: any current Gemini text model (default gemini-2.5-flash)

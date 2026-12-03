@@ -3,7 +3,7 @@ import asyncio
 import logging
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -238,17 +238,38 @@ async def list_event_clusters(
     severity: Optional[str] = None,
     min_score: Optional[float] = Query(None, ge=0.0, le=100.0),
     focus: Optional[str] = None,
+    q: Optional[str] = Query(None, max_length=200),
+    min_outlets: int = Query(1, ge=1, le=20),
+    outlets_first: bool = False,
     include_archived: bool = False,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve scored event clusters with multi-source triangulation."""
-    stmt = (
-        select(EventCluster)
-        .options(selectinload(EventCluster.articles).selectinload(Article.source))
-        .order_by(EventCluster.explainer_score.desc(), EventCluster.last_updated.desc())
+    outlets = (
+        select(func.count(Article.source_id.distinct()))
+        .where(Article.cluster_id == EventCluster.id)
+        .correlate(EventCluster)
+        .scalar_subquery()
     )
+    # id breaks ties, so paging never repeats or skips a story.
+    order = [EventCluster.explainer_score.desc(), EventCluster.last_updated.desc(), EventCluster.id]
+    if outlets_first:
+        order.insert(0, (outlets >= 2).desc())
+    stmt = select(EventCluster).options(selectinload(EventCluster.articles).selectinload(Article.source)).order_by(*order)
+    if min_outlets > 1:
+        stmt = stmt.where(outlets >= min_outlets)
+    if q and q.strip():
+        term = q.strip()
+        searched = (
+            EventCluster.headline, EventCluster.summary, EventCluster.region,
+            cast(EventCluster.key_actors, String), cast(EventCluster.chokepoints, String),
+        )
+        stmt = stmt.where(or_(
+            *(col.icontains(term, autoescape=True) for col in searched),
+            EventCluster.articles.any(Article.source.has(Source.name.icontains(term, autoescape=True))),
+        ))
 
     if not include_archived:
         stmt = stmt.where(EventCluster.status != "archived")
