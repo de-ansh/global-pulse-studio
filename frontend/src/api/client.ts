@@ -9,6 +9,7 @@ import {
   NarrativeAngleOption,
   FactCheck,
   NarrationScript,
+  ScriptLine,
   PrimarySourceResults,
   Claim,
   ClaimEvidence,
@@ -62,6 +63,9 @@ export const api = {
     severity?: string;
     minScore?: number;
     focus?: string;
+    q?: string;
+    minOutlets?: number;
+    outletsFirst?: boolean;
     limit?: number;
     offset?: number;
   }): Promise<EventCluster[]> {
@@ -70,24 +74,13 @@ export const api = {
     if (params?.severity) query.set('severity', params.severity);
     if (params?.minScore !== undefined && params.minScore !== null) query.set('min_score', params.minScore.toString());
     if (params?.focus) query.set('focus', params.focus);
+    if (params?.q) query.set('q', params.q);
+    if (params?.minOutlets) query.set('min_outlets', params.minOutlets.toString());
+    if (params?.outletsFirst) query.set('outlets_first', 'true');
     query.set('limit', (params?.limit || 50).toString());
     if (params?.offset) query.set('offset', params.offset.toString());
 
     const res = await fetch(`${API_BASE}/radar/clusters?${query.toString()}`);
-    return handleResponse<EventCluster[]>(res);
-  },
-
-  async getIndiaClusters(params?: {
-    severity?: string;
-    triangulation?: string;
-    limit?: number;
-  }): Promise<EventCluster[]> {
-    const query = new URLSearchParams();
-    if (params?.severity) query.set('severity', params.severity);
-    if (params?.triangulation) query.set('triangulation', params.triangulation);
-    query.set('limit', (params?.limit || 50).toString());
-
-    const res = await fetch(`${API_BASE}/radar/india?${query.toString()}`);
     return handleResponse<EventCluster[]>(res);
   },
 
@@ -275,6 +268,15 @@ export const api = {
 
   async generateScript(projectId: string): Promise<NarrationScript> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/generate`, { method: 'POST' });
+    return handleResponse<NarrationScript>(res);
+  },
+
+  async editScriptLine(projectId: string, act: number, line: number, next: ScriptLine, expected: ScriptLine): Promise<NarrationScript> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/lines/${act}/${line}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...next, expected }),
+    });
     return handleResponse<NarrationScript>(res);
   },
 

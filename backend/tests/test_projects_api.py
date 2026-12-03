@@ -68,7 +68,7 @@ async def test_project_workflow_end_to_end(client: AsyncClient):
     md_content = export_res.text
     assert "# Video Essay Production Brief" in md_content
     assert "Suwalki Gap" in md_content
-    assert "Act I: The Flashpoint" in md_content
+    assert "Act I: What Happened" in md_content
     assert "Hook 1" in md_content
 
     # 8. Delete Project
@@ -105,7 +105,7 @@ async def test_update_project_rejects_unknown_status(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_generated_angle_title_can_be_selected_for_long_topic(client: AsyncClient):
-    """Angle titles embed the topic; selecting one must not trip the length limit."""
+    """Every generated angle title must be selectable, even for a long topic."""
     pid = (await client.post("/api/projects", json={"title": "India " + "border " * 60})).json()["id"]
     angles = (await client.post(f"/api/projects/{pid}/angles")).json()
     longest = max((a["title"] for a in angles), key=len)

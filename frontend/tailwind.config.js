@@ -1,39 +1,22 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
-  darkMode: 'class',
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
-      fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
-        display: ['"Outfit"', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
-      },
+      fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+      // Semantic colours. ok / warn / bad mean status only and always sit beside a word.
       colors: {
-        intel: {
-          bg: '#070B12',
-          surface: '#0E1420',
-          elevated: '#151E30',
-          border: '#1F2B42',
-          accent: '#00F0FF',
-          emerald: '#10B981',
-          amber: '#F59E0B',
-          crimson: '#EF4444',
-          subtle: '#64748B',
-        },
-      },
-      animation: {
-        'pulse-subtle': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'radar-sweep': 'sweep 4s linear infinite',
-      },
-      keyframes: {
-        sweep: {
-          '0%': { transform: 'rotate(0deg)' },
-          '100%': { transform: 'rotate(360deg)' },
-        },
+        page: '#0B0F14',
+        surface: '#121921',
+        raised: '#1C2631',
+        line: '#26323E',
+        edge: '#617283', // control borders: 3:1 on page and surface
+        ink: '#E9EEF3',
+        muted: '#A3B0BD',
+        accent: { DEFAULT: '#62CFEA', strong: '#8ADDF2' },
+        ok: '#7BD3A0',
+        warn: '#F2BF66',
+        bad: '#FF9A94',
       },
     },
   },

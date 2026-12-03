@@ -10,7 +10,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, Fi
 from fastapi.responses import PlainTextResponse, Response, FileResponse
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import auth
 from app.config import settings
@@ -28,6 +30,7 @@ from app.schemas.project import (
     ProjectDetailResponse,
     DossierResponse,
     ScriptOutlineResponse,
+    ScriptLineUpdate,
     ScriptResponse,
     NarrativeAngleOption,
     ProjectReadinessResponse,
@@ -846,7 +849,54 @@ async def generate_script(project_id: str, db: AsyncSession = Depends(get_db)):
             content=content, sources=sources, stats=stats, model=model,
         )
         db.add(script)
-    await db.commit()
+    await _commit_script(db)
+    await db.refresh(script)
+    return script
+
+
+async def _commit_script(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except (StaleDataError, IntegrityError):
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Someone else changed the script in the meantime, so nothing was saved. Reload it and try again.",
+        )
+
+
+@router.patch("/{project_id}/script/lines/{act}/{line}", response_model=ScriptResponse)
+async def edit_script_line(project_id: str, act: int, line: int, payload: ScriptLineUpdate, db: AsyncSession = Depends(get_db)):
+    """Edit one line (0-based act and line). The line's AI check is dropped, because it judged the old wording."""
+    row = (
+        await db.execute(
+            select(Script, Project.target_duration_mins).join(Project, Project.id == Script.project_id).where(Script.project_id == project_id)
+        )
+    ).one_or_none()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
+    script, minutes = row
+    content = copy.deepcopy(script.content)  # new object so the JSON column change is persisted
+    acts = content.get("acts", [])
+    beats = acts[act].get("beats", []) if 0 <= act < len(acts) else []
+    seen = payload.expected
+    beat = beats[line] if 0 <= line < len(beats) else None
+    if beat is None or (beat.get("kind"), beat.get("narration"), beat.get("citations") or []) != (seen.kind, seen.narration, seen.citations):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Someone else changed this line while you were editing. Your text was not saved.",
+        )
+    citations = list(dict.fromkeys(payload.citations))
+    unknown = set(citations) - {s["id"] for s in script.sources}
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown sources: {', '.join(sorted(unknown))}")
+
+    beat.update(kind=payload.kind, narration=payload.narration, citations=citations)
+    beat.pop("support", None)
+    stats = scriptwriter.verify_script(content, script.sources, minutes)
+    support = scriptwriter.support_summary(content)
+    script.content, script.stats = content, {**stats, "support": support} if support else stats
+    await _commit_script(db)
     await db.refresh(script)
     return script
 
@@ -882,9 +932,25 @@ async def check_script(project_id: str, db: AsyncSession = Depends(get_db)):
             beat["support"]["numerical_warning"] = num_check["warning"]
             if beat["support"]["verdict"] == "supported":
                 beat["support"]["verdict"] = "partly_supported"
-    script.content = content
-    script.stats = {**(script.stats or {}), "support": verifier.summarize(checked)}
-    await db.commit()
+
+    # The check can take a minute: keep edits made meanwhile, and drop verdicts on wording that changed.
+    created_at = script.created_at
+    script = (
+        await db.execute(select(Script).where(Script.project_id == project_id).execution_options(populate_existing=True))
+    ).scalar_one_or_none()
+    if not script or script.created_at != created_at:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The script was rewritten during the check. Run it again.")
+    current = copy.deepcopy(script.content)
+    for ai, act in enumerate(current.get("acts", [])):
+        for bi, beat in enumerate(act.get("beats", [])):
+            judged = beats.get(f"L{ai + 1}.{bi + 1}")
+            same = judged is not None and all(beat.get(k) == judged.get(k) for k in ("kind", "narration", "citations"))
+            beat.pop("support", None)
+            if same:
+                beat["support"] = judged["support"]
+    script.content = current
+    script.stats = {**(script.stats or {}), "support": scriptwriter.support_summary(current)}
+    await _commit_script(db)
     await db.refresh(script)
     return script
 
@@ -925,7 +991,9 @@ async def get_project_readiness(project_id: str, db: AsyncSession = Depends(get_
 
     script_stats = (project.script.stats or {}) if project.script else {}
     script_support = script_stats.get("support") or {}
-    script_support_checked = bool(script_support)
+    # Lines edited since the check count as unchecked, so an old pass can't cover new wording.
+    unchecked_lines = script_support.get("not_checked", 0)
+    script_support_checked = bool(script_support) and not unchecked_lines
     contradicted_statements = script_support.get("contradicted", 0)
 
     from app.services.scorer import assign_origins
@@ -1045,7 +1113,7 @@ async def get_project_readiness(project_id: str, db: AsyncSession = Depends(get_
             passed=script_support_checked and contradicted_statements == 0,
             detail="Script statements verified character-for-character against sources."
             if script_support_checked
-            else "Script not yet checked with AI evidence verifier.",
+            else (f"{unchecked_lines} script line(s) not checked." if unchecked_lines else "Script not yet checked with AI evidence verifier."),
         ),
     ]
 

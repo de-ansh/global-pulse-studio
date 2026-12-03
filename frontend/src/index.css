@@ -3,42 +3,28 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    background-color: #070B12;
-    color: #F1F5F9;
-    font-family: 'Plus Jakarta Sans', sans-serif;
+  html { color-scheme: dark; scrollbar-color: #617283 transparent; }
+  body { @apply bg-page text-ink font-sans text-base antialiased min-h-screen; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-accent; }
+  h1 { @apply text-2xl sm:text-3xl font-bold leading-tight text-balance; overflow-wrap: anywhere; }
+  h2 { @apply text-lg font-semibold leading-snug; }
+  h3 { @apply text-base font-semibold leading-snug; }
+  summary { @apply cursor-pointer; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.7); }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; }
   }
 }
 
-/* Custom Tactical Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #070B12;
-}
-::-webkit-scrollbar-thumb {
-  background: #1E293B;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
-}
-
-/* Radar Scanline Pattern */
-.bg-scanlines {
-  background-image: linear-gradient(
-    rgba(15, 23, 42, 0) 50%,
-    rgba(0, 0, 0, 0.25) 50%
-  );
-  background-size: 100% 4px;
-}
-
-/* Subtle Grid Background */
-.bg-grid-pattern {
-  background-size: 24px 24px;
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-4 rounded-md border border-edge text-sm font-semibold text-ink whitespace-nowrap transition-colors hover:bg-raised disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer; }
+  .btn-primary { @apply bg-accent border-accent text-page hover:bg-accent-strong hover:border-accent-strong; }
+  .btn-danger { @apply border-bad text-bad; }
+  .btn-text { @apply inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] text-sm font-semibold text-accent hover:text-accent-strong underline-offset-4 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer; }
+  .btn-icon { @apply inline-flex items-center justify-center h-11 w-11 sm:h-10 sm:w-10 shrink-0 rounded-md text-muted hover:text-ink hover:bg-raised; }
+  .field { @apply w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-md border border-edge bg-surface text-base sm:text-sm text-ink placeholder:text-muted; }
+  .label { @apply block text-sm font-semibold mb-1.5; }
+  .link { @apply text-accent underline underline-offset-4 decoration-edge hover:decoration-accent; overflow-wrap: anywhere; }
+  .meta { @apply text-sm text-muted; }
+  .panel { @apply rounded-lg border border-line bg-surface p-4; }
 }

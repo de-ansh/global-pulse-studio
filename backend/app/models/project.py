@@ -124,6 +124,9 @@ class Script(Base):
     stats: Mapped[dict] = mapped_column(JSON, default=dict)  # verification counts
     model: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Every save checks this, so two people saving at once can't silently overwrite each other.
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    __mapper_args__ = {"version_id_col": version}
 
     project: Mapped["Project"] = relationship("Project", back_populates="script")
 

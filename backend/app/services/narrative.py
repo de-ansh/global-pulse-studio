@@ -11,9 +11,15 @@ def generate_narrative_angles(
     keywords: List[str],
 ) -> List[NarrativeAngleOption]:
     """Generate 4 distinct video essay hooks and angles for long-form explainers."""
-    primary_actor = actors[0] if actors else "Global Powers"
-    second_actor = actors[1] if len(actors) > 1 else "Regional Rivals"
-    chokepoint_str = chokepoints[0] if chokepoints else "Strategic Corridors"
+    # Templates ask questions and never assert: nothing here has been checked against the coverage.
+    def option(id, title, premise, question, tension, emotion, tone):
+        return NarrativeAngleOption(
+            angle_type=id, id=id, title=title, thesis=premise, premise=premise, core_question=question,
+            key_tension=tension, target_emotion=emotion, tone=tone,
+        )
+
+    place = chokepoints[0] if chokepoints else None
+    sides = f"{actors[0]} and {actors[1]}" if len(actors) > 1 else (actors[0] if actors else "each side")
 
     is_india = any("india" in a.lower() for a in actors) or "india" in topic.lower() or any(
         chk in [
@@ -29,147 +35,39 @@ def generate_narrative_angles(
         for chk in chokepoints
     )
 
+    geography = option(
+        "chokepoint_physics" if is_india else "resource_economic",
+        f"Geography: what {place} changes" if place else "Money and trade: who pays",
+        f"Explain what the sources say about {place}, and who depends on it." if place
+        else "Follow the costs the sources report: trade, energy, prices and supply chains.",
+        f"What would change if access to {place} changed?" if place else "Who gains and who loses economically?",
+        "Access vs control" if place else "Supply security vs political goals", "Curiosity", "Explanatory",
+    )
+    deterrence = option(
+        "deterrence_game_theory", "Escalation: what could go wrong",
+        f"Set out the choices facing {sides}, and what each could trigger.",
+        "What would make this escalate, and what would calm it?", "Deterrence vs provocation", "Tension", "Analytical",
+    )
     if is_india:
         return [
-            NarrativeAngleOption(
-                angle_type="strategic_autonomy",
-                id="strategic_autonomy",
-                title=f"The Strategic Autonomy Playbook: How New Delhi Defies Blocs in {topic}",
-                thesis=(
-                    f"Rather than submitting to binary Western or Eastern alignment, India leverages multipolar sovereignty, "
-                    f"balancing Russian energy imports, Quad naval interoperability, and Global South leadership."
-                ),
-                premise=(
-                    f"Rather than submitting to binary Western or Eastern alignment, India leverages multipolar sovereignty, "
-                    f"balancing Russian energy imports, Quad naval interoperability, and Global South leadership."
-                ),
-                core_question="How does India successfully play all sides without getting trapped by either?",
-                key_tension="Autonomy vs. Alliance Dependency",
-                target_emotion="Strategic admiration and geopolitical revelation",
-                tone="Analytical & Realist",
-            ),
-            NarrativeAngleOption(
-                angle_type="chokepoint_physics",
-                id="chokepoint_physics",
-                title=f"The Two-Front Fortress: From {chokepoint_str} to the Himalayan High Passes",
-                thesis=(
-                    f"India faces a unique geographic reality: balancing high-altitude deterrence on the LAC "
-                    f"with naval supremacy over the Malacca approaches via the Andaman and Nicobar Command."
-                ),
-                premise=(
-                    f"India faces a unique geographic reality: balancing high-altitude deterrence on the LAC "
-                    f"with naval supremacy over the Malacca approaches via the Andaman and Nicobar Command."
-                ),
-                core_question="Why is controlling maritime chokepoints India's ultimate asymmetric counterweight to continental friction?",
-                key_tension="High-Altitude Defense vs Maritime Gatekeeping",
-                target_emotion="Military realism and geographic awe",
-                tone="Tactical & Geospatial",
-            ),
-            NarrativeAngleOption(
-                angle_type="geoeconomic_resilience",
-                id="geoeconomic_resilience",
-                title=f"The Tech & Corridor Sovereign: Semiconductors, IMEC, and Supply Chain Decoupling",
-                thesis=(
-                    f"Under the surface of military headlines is a high-stakes economic race: positioning India as the "
-                    f"essential alternative node in global semiconductor fabs, green energy, and the IMEC trade corridor."
-                ),
-                premise=(
-                    f"Under the surface of military headlines is a high-stakes economic race: positioning India as the "
-                    f"essential alternative node in global semiconductor fabs, green energy, and the IMEC trade corridor."
-                ),
-                core_question="Can India become the world's indispensable supply chain and manufacturing anchor?",
-                key_tension="Industrial Subsidies vs Trade Barriers",
-                target_emotion="Economic urgency and forward-looking curiosity",
-                tone="Geoeconomic & Industrial",
-            ),
-            NarrativeAngleOption(
-                angle_type="deterrence_game_theory",
-                id="deterrence_game_theory",
-                title=f"The Escalation Trap: Why Neither Side Can Afford to Blink in {topic}",
-                thesis=(
-                    f"Through classic game theory and mutual deterrence, rapid infrastructure buildouts along contested borders "
-                    f"turn every patrol into a razor-edge security dilemma."
-                ),
-                premise=(
-                    f"Through classic game theory and mutual deterrence, rapid infrastructure buildouts along contested borders "
-                    f"turn every patrol into a razor-edge security dilemma."
-                ),
-                core_question="How does rational security posturing prevent all-out war while keeping borders perpetually mobilized?",
-                key_tension="Deterrence vs Provocation",
-                target_emotion="High suspense and analytical clarity",
-                tone="Game Theory & Suspense",
-            ),
+            option("strategic_autonomy", "India's choices: how New Delhi is positioned",
+                   "Explain India's interests and options here, using what the sources report.",
+                   "Which of India's options carries the least risk?", "Autonomy vs alignment", "Understanding", "Analytical"),
+            geography,
+            option("geoeconomic_resilience", "Economy: what it means for India",
+                   "Follow the reported effects on India's trade, technology, energy and supply chains.",
+                   "What does this cost India, and what does it open up?", "Growth vs exposure", "Curiosity", "Explanatory"),
+            deterrence,
         ]
-
     return [
-        NarrativeAngleOption(
-            angle_type="resource_economic",
-            id="resource_economic",
-            title=f"The Chokepoint War: How {chokepoint_str} Threatens Global Trade",
-            thesis=(
-                f"Behind the military posturing lies an economic war for control over {chokepoint_str}, "
-                f"where disruption in trade routes directly triggers worldwide inflation and energy crises."
-            ),
-            premise=(
-                f"Behind the military posturing lies an economic war for control over {chokepoint_str}, "
-                f"where disruption in trade routes directly triggers worldwide inflation and energy crises."
-            ),
-            core_question=f"Can the global economy survive a sustained blockade or conflict in {chokepoint_str}?",
-            key_tension="Supply Security vs Blockade Risk",
-            target_emotion="Economic urgency and high-stakes curiosity",
-            tone="Geoeconomic Urgency",
-        ),
-        NarrativeAngleOption(
-            angle_type="historical_grievance",
-            id="historical_grievance",
-            title=f"The Century-Old Border Dispute Fueling the {topic} Crisis",
-            thesis=(
-                f"This conflict is not a sudden escalation, but the inevitable unraveling of historical treaties "
-                f"and unresolved imperial boundaries involving {primary_actor}."
-            ),
-            premise=(
-                f"This conflict is not a sudden escalation, but the inevitable unraveling of historical treaties "
-                f"and unresolved imperial boundaries involving {primary_actor}."
-            ),
-            core_question=f"Why was this conflict completely predictable if you look at maps from 50 years ago?",
-            key_tension="Colonial Cartography vs Sovereign Integrity",
-            target_emotion="Intellectual revelation and historical depth",
-            tone="Historical Investigative",
-        ),
-        NarrativeAngleOption(
-            angle_type="deterrence_game_theory",
-            id="deterrence_game_theory",
-            title=f"The Escalation Trap: Why Neither {primary_actor} nor {second_actor} Can Back Down",
-            thesis=(
-                f"Through classic game theory and mutual deterrence, every defensive maneuver by one side "
-                f"is interpreted as an existential provocation by the other."
-            ),
-            premise=(
-                f"Through classic game theory and mutual deterrence, every defensive maneuver by one side "
-                f"is interpreted as an existential provocation by the other."
-            ),
-            core_question=f"How does a rational security dilemma sleepwalk nuclear powers into war?",
-            key_tension="Mutual Paranoia vs Inescapable Deterrence",
-            target_emotion="Tension, suspense, and strategic analysis",
-            tone="Game Theory & Suspense",
-        ),
-        NarrativeAngleOption(
-            angle_type="proxy_friction",
-            id="proxy_friction",
-            title=f"The Shadow Battlefield: The Great Power Proxy Fight in {topic}",
-            thesis=(
-                f"While local factions battle on the ground, the real conflict is a high-stakes proxy contest "
-                f"between Washington, Beijing, and regional hegemons."
-            ),
-            premise=(
-                f"While local factions battle on the ground, the real conflict is a high-stakes proxy contest "
-                f"between Washington, Beijing, and regional hegemons."
-            ),
-            core_question=f"Who is actually pulling the strings and funding this conflict?",
-            key_tension="Sovereignty vs Superpower Coercion",
-            target_emotion="Investigative intrigue and geopolitical clarity",
-            tone="Investigative Intrigue",
-        ),
+        geography,
+        option("historical_grievance", "History: how it got here",
+               "Trace the earlier events the sources point to, and how they led to this one.",
+               "Which earlier decision matters most today?", "Past vs present", "Discovery", "Historical"),
+        deterrence,
+        option("proxy_friction", "Outside powers: who else is involved",
+               "Map the outside governments and groups the sources connect to this story, and what they want.",
+               "Whose interests shape what happens next?", "Local goals vs outside interests", "Intrigue", "Investigative"),
     ]
 
 
@@ -185,11 +83,15 @@ def generate_documentary_outline(
     primary_actor = actors[0] if actors else "these states"
     chokepoint_str = chokepoints[0] if chokepoints else "Strategic Chokepoints"
 
+    # Act boundaries keep the same proportions at any length.
+    marks = [round(target_duration_mins * 60 * f) for f in (0, 11 / 60, 25 / 60, 0.7, 0.9, 1)]
+    clock = [f"{m // 60:02d}:{m % 60:02d}" for m in marks]
+
     acts = [
         {
             "act_number": 1,
-            "title": "Act I: The Flashpoint & The Paradox",
-            "timecode": "00:00 - 02:45",
+            "title": "Act I: What Happened",
+            "timecode": f"{clock[0]} - {clock[1]}",
             "narrative_focus": (
                 f"Introduce the sudden crisis around {topic}. Present the counter-intuitive paradox: "
                 f"why a seemingly isolated event threatens worldwide stability."
@@ -206,8 +108,8 @@ def generate_documentary_outline(
         },
         {
             "act_number": 2,
-            "title": "Act II: The Hidden History Nobody Talks About",
-            "timecode": "02:45 - 06:15",
+            "title": "Act II: How It Got Here",
+            "timecode": f"{clock[1]} - {clock[2]}",
             "narrative_focus": (
                 f"Rewind 30-70 years. Show archival maps, forgotten treaties, and the geopolitical realignment "
                 f"that trapped {primary_actor if actors else 'these states'} into this corner."
@@ -224,8 +126,8 @@ def generate_documentary_outline(
         },
         {
             "act_number": 3,
-            "title": "Act III: The Mechanics of Power & Leverage",
-            "timecode": "06:15 - 10:30",
+            "title": "Act III: Power and Leverage",
+            "timecode": f"{clock[2]} - {clock[3]}",
             "narrative_focus": (
                 f"Examine the real leverage points: military deployments, weapon systems, "
                 f"supply-chain monopolies, and control over {chokepoint_str}."
@@ -242,8 +144,8 @@ def generate_documentary_outline(
         },
         {
             "act_number": 4,
-            "title": "Act IV: The Three Future Scenarios",
-            "timecode": "10:30 - 13:30",
+            "title": "Act IV: What Could Happen Next",
+            "timecode": f"{clock[3]} - {clock[4]}",
             "narrative_focus": (
                 "Walk through probabilistic scenario planning: "
                 "1. Frozen Conflict / Cold Peace. 2. Sudden Miscalculated Escalation. 3. Backchannel Diplomatic Compromise."
@@ -259,8 +161,8 @@ def generate_documentary_outline(
         },
         {
             "act_number": 5,
-            "title": "Act V: The New World Order & Final Takeaway",
-            "timecode": f"13:30 - {target_duration_mins}:00",
+            "title": "Act V: What It Means",
+            "timecode": f"{clock[4]} - {clock[5]}",
             "narrative_focus": (
                 f"Zoom out to the global macro perspective. Conclude what {topic} tells us about "
                 f"the changing international order and the future of global alliances."
@@ -276,30 +178,22 @@ def generate_documentary_outline(
         },
     ]
 
+    # Prompts for the writer, not narration: an opening must come from a sourced fact.
     hook_variants = [
         {
-            "type": "shock_fact",
-            "hook_text": (
-                f"Right now, over 30% of the world's most critical commerce passes through a narrow corridor "
-                f"where {actor_str} is one miscalculation away from triggering a global crisis."
-            ),
-            "suggested_broll": "Dramatic ship tracking radar animation + naval radio intercepts.",
+            "type": "strongest_fact",
+            "hook_text": "Open on the most surprising fact in your claims that is confirmed, and say who reported it.",
+            "suggested_broll": "Footage or a graphic of that one fact.",
         },
         {
             "type": "provocative_question",
-            "hook_text": (
-                f"What if the most dangerous conflict in the world right now isn't the one dominating the news, "
-                f"but a quiet standoff unfolding in {topic}?"
-            ),
-            "suggested_broll": "Satellite imagery fading into classified defense document overlays.",
+            "hook_text": f"Open on the question viewers most need answered about {topic}.",
+            "suggested_broll": "A locator map of the places involved.",
         },
         {
-            "type": "in_media_res",
-            "hook_text": (
-                f"At 0400 hours on a seemingly quiet Tuesday, a single diplomatic cable was leaked—and it changed "
-                f"the military calculus for {actor_str} overnight."
-            ),
-            "suggested_broll": "High-tension sound design, teleprinter text effect, urgent map zoom.",
+            "type": "key_moment",
+            "hook_text": "Open on one dated event from the timeline, described exactly as it was reported.",
+            "suggested_broll": "The date on screen, then footage from that day.",
         },
     ]
 

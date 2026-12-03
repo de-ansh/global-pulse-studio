@@ -9,14 +9,14 @@ if (rootEl) {
   // Covers hosts that serve this page without the backend's login check (Vite, nginx).
   api
     .me()
-    .then(({ email }) => {
-      if (!email) {
+    .then((me) => {
+      if (!me.email) {
         window.location.replace('/api/auth/login');
         return;
       }
       ReactDOM.createRoot(rootEl).render(
         <React.StrictMode>
-          <App />
+          <App me={me} />
         </React.StrictMode>
       );
     })

@@ -166,6 +166,19 @@ def verify_script(content: Dict[str, Any], sources: List[Dict[str, Any]], target
     }
 
 
+def support_summary(content: Dict[str, Any]) -> Dict[str, int]:
+    """Verdict counts over cited factual lines. Empty until some line has been checked."""
+    counts = {v: 0 for v in ("supported", "partly_supported", "contradicted", "not_addressed", "unverifiable", "not_checked")}
+    any_checked = False
+    for act in content.get("acts", []):
+        for beat in act.get("beats", []):
+            if beat.get("kind") == "fact" and beat.get("citations"):
+                any_checked |= "support" in beat
+                verdict = (beat.get("support") or {}).get("verdict", "not_checked")
+                counts[verdict] = counts.get(verdict, 0) + 1
+    return counts if any_checked else {}
+
+
 async def call_gemini(system: str, prompt: str) -> Tuple[Dict[str, Any], str]:
     """One structured-output Gemini call for the script. Returns (script content, model id)."""
     content, model = await gemini.generate_json(

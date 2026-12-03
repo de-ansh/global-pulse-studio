@@ -280,3 +280,39 @@ async def test_scheduled_scan_loop_runs_and_survives_errors(monkeypatch):
     await asyncio.sleep(0.25)
     task.cancel()
     assert len(calls) >= 2  # kept going after the first failure
+
+
+@pytest.mark.asyncio
+async def test_clusters_search_outlet_order_and_paging(client: AsyncClient, db_session):
+    from datetime import datetime, timezone
+    from app.models.event import EventCluster
+    from app.models.source import Article, Source
+
+    db_session.add_all([
+        Source(id="a", name="Alpha Wire", feed_url="https://a.example/rss"),
+        Source(id="b", name="Beta Times", feed_url="https://b.example/rss"),
+        EventCluster(id="solo", headline="Budget 100% agreed", explainer_score=90, key_actors=["NATO"]),
+        EventCluster(id="solo2", headline="Budget 100 agreed", explainer_score=90),
+        EventCluster(id="shared", headline="Port closes", explainer_score=10),
+    ])
+    await db_session.flush()
+    for i, (cluster, source) in enumerate([("solo", "a"), ("solo", "a"), ("solo2", "a"), ("shared", "a"), ("shared", "b")]):
+        db_session.add(Article(
+            id=f"art{i}", source_id=source, cluster_id=cluster, canonical_hash=f"art{i}", title=f"T{i}",
+            url=f"https://x.example/{i}", published_at=datetime.now(timezone.utc),
+        ))
+    await db_session.commit()
+
+    async def ids(**params):
+        res = await client.get("/api/radar/clusters", params=params)
+        assert res.status_code == 200
+        return [c["id"] for c in res.json()]
+
+    assert (await ids())[-1] == "shared"  # default order stays score-first
+    assert (await ids(outlets_first=True))[0] == "shared"
+    assert await ids(min_outlets=2) == ["shared"]  # two reports from one outlet do not count
+    assert await ids(q="nato") == ["solo"]
+    assert await ids(q="beta times") == ["shared"]
+    assert await ids(q="100%") == ["solo"]  # % is literal, not a wildcard
+    pages = [await ids(outlets_first=True, limit=1, offset=o) for o in range(3)]
+    assert sorted(p[0] for p in pages) == ["shared", "solo", "solo2"]
