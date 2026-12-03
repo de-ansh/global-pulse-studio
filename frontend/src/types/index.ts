@@ -240,6 +240,7 @@ export interface Project {
   status: 'concept' | 'researching' | 'scripting' | 'storyboarding' | 'ready' | string;
   selected_angle?: string | null;
   cluster_id?: string | null;
+  owner_email?: string | null;
   created_at: string;
   updated_at: string;
   dossier?: Dossier | null;

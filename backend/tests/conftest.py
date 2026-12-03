@@ -70,5 +70,6 @@ def isolate_from_local_env(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "client-secret")
     monkeypatch.setattr(settings, "SESSION_SECRET", "test-session-secret")
     monkeypatch.setattr(settings, "AUTH_ALLOWED_EMAILS", ["Editor@Example.com"])
+    monkeypatch.setattr(settings, "ADMIN_EMAILS", [])
     monkeypatch.setattr(settings, "OAUTH_REDIRECT_URI", "http://testserver/api/auth/callback")
     monkeypatch.setattr(settings, "SCAN_INTERVAL_MINUTES", 0)

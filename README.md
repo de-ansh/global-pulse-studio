@@ -117,11 +117,15 @@ Every page and API route needs a signed-in user. Only the email addresses you li
 GPS_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GPS_GOOGLE_CLIENT_SECRET=your-client-secret
 GPS_AUTH_ALLOWED_EMAILS=["you@example.com"]
+# Optional: admins can delete any project; they must also be in the list above
+GPS_ADMIN_EMAILS=["you@example.com"]
 # The redirect URI you open the app through (must match one registered above)
 GPS_OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/callback
 GPS_SESSION_SECRET=   # python -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
-Restart the backend. If any of these is missing, the login page says sign-in is not configured and the backend log names what is missing. Sessions last 12 hours (`GPS_SESSION_HOURS`). On a server, set `GPS_OAUTH_REDIRECT_URI` to `https://<your-domain>/api/auth/callback`.
+Everyone signed in can see and edit every project and manage feeds. Only a project's creator or an admin can delete it; projects from before sign-in have no creator, so only an admin can.
+
+Restart the backend. If any setting other than `GPS_ADMIN_EMAILS` is missing, the login page says sign-in is not configured and the backend log names what is missing. Sessions last 12 hours (`GPS_SESSION_HOURS`). On a server, set `GPS_OAUTH_REDIRECT_URI` to `https://<your-domain>/api/auth/callback`.
 
 ### 2. Start the Backend API Server
 ```bash

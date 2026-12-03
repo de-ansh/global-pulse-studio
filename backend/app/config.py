@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     AUTH_ALLOWED_EMAILS: List[str] = []
+    # Can delete any project, including ones with no creator. Must also be in AUTH_ALLOWED_EMAILS to sign in.
+    ADMIN_EMAILS: List[str] = []
     # Must match a redirect URI registered on the Google OAuth client; the Vite proxy hides the real host.
     OAUTH_REDIRECT_URI: str = "http://localhost:5173/api/auth/callback"
     SESSION_SECRET: str = ""

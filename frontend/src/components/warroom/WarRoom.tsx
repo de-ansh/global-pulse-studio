@@ -99,6 +99,7 @@ export const WarRoom: React.FC<WarRoomProps> = ({
           <h2 className="font-display font-bold text-xl sm:text-2xl text-white">
             {project.title}
           </h2>
+          {project.owner_email && <p className="text-xs text-slate-400 mt-1">Created by {project.owner_email}</p>}
         </div>
 
         {/* Controls: Target Duration & Dossier Sync */}

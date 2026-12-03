@@ -3,23 +3,16 @@ import { Radio, RefreshCw, Plus, ChevronDown, Trash2, Settings, LogOut } from 'l
 import { Project } from '../types';
 import { api } from '../api/client';
 
-const SignOut: React.FC = () => {
-  const [email, setEmail] = useState<string | null>(null);
-  useEffect(() => {
-    api.me().then((me) => setEmail(me.email)).catch(() => setEmail(null));
-  }, []);
-  if (!email) return null;
-  return (
-    <a
-      href="/api/auth/logout"
-      className="flex items-center gap-1 p-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition"
-      title={`Signed in as ${email}. Sign out`}
-      aria-label={`Sign out ${email}`}
-    >
-      <LogOut className="w-4 h-4" />
-    </a>
-  );
-};
+const SignOut: React.FC<{ email: string }> = ({ email }) => (
+  <a
+    href="/api/auth/logout"
+    className="flex items-center gap-1 p-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition"
+    title={`Signed in as ${email}. Sign out`}
+    aria-label={`Sign out ${email}`}
+  >
+    <LogOut className="w-4 h-4" />
+  </a>
+);
 
 // Internal ids are kept stable so existing #/warroom/... links keep working; labels follow the 3-step flow.
 export type ActiveTab = 'radar' | 'warroom' | 'studio' | 'sources';
@@ -52,7 +45,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectProject,
   onNewProject,
   onDeleteProject,
-}) => (
+}) => {
+  const [me, setMe] = useState<{ email: string | null; is_admin: boolean }>({ email: null, is_admin: false });
+  useEffect(() => {
+    api.me().then(setMe).catch(() => undefined);
+  }, []);
+  const canDelete = !!activeProject && (me.is_admin || (!!me.email && activeProject.owner_email === me.email));
+
+  return (
   <header className="sticky top-0 z-40 bg-[#070B12]/90 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-6 py-2.5">
     <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2.5 shrink-0">
@@ -105,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </select>
           <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
         </div>
-        {activeProject && (
+        {canDelete && (
           <button
             onClick={onDeleteProject}
             className="hidden md:flex p-1.5 text-slate-500 hover:text-rose-400 transition"
@@ -141,8 +141,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Settings className="w-4 h-4" />
         </button>
-        <SignOut />
+        {me.email && <SignOut email={me.email} />}
       </div>
     </div>
   </header>
 );
+};

@@ -6,12 +6,13 @@ import uuid
 from typing import List, Optional
 from datetime import datetime, timezone
 from pathlib import Path
-from fastapi import APIRouter, Body, Depends, HTTPException, status, File, UploadFile, Form
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import auth
 from app.config import settings
 from app.database import get_db
 from app.models.project import Project, Dossier, ScriptOutline, Claim, ClaimCheck, Script, VerifiedClaimCache, MediaAsset
@@ -70,7 +71,7 @@ async def list_projects(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
-async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_db)):
+async def create_project(payload: ProjectCreate, request: Request, db: AsyncSession = Depends(get_db)):
     """Create a new video essay project workspace."""
     if payload.cluster_id and not await db.get(EventCluster, payload.cluster_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Event cluster '{payload.cluster_id}' not found.")
@@ -86,6 +87,7 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
         status="concept",
         selected_angle=payload.selected_angle,
         cluster_id=payload.cluster_id,
+        owner_email=auth.session_email(request),
     )
     db.add(project)
     await db.commit()
@@ -138,8 +140,8 @@ async def update_project(project_id: str, payload: ProjectUpdate, db: AsyncSessi
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_project(project_id: str, db: AsyncSession = Depends(get_db)):
-    """Delete a video essay project and all associated dossiers."""
+async def delete_project(project_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Delete a video essay project and all associated dossiers (its creator or an admin only)."""
     stmt = select(Project).where(Project.id == project_id)
     result = await db.execute(stmt)
     project = result.scalar_one_or_none()
@@ -147,6 +149,12 @@ async def delete_project(project_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Project '{project_id}' not found.",
+        )
+    email = auth.session_email(request)
+    if not auth.is_admin(email) and (not email or project.owner_email != email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the project's creator or an admin can delete it.",
         )
     # No ORM relationship to Claim, so remove claims explicitly (SQLite does not enforce FK cascades here).
     await db.execute(delete(Claim).where(Claim.project_id == project_id))
