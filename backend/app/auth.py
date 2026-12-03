@@ -123,10 +123,10 @@ def _page(message: str = "", status: int = 200) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in - Global Pulse Studio</title><style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#e9eef3;font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}}
-main{{box-sizing:border-box;width:100%;max-width:26rem;padding:2rem 1.5rem}} h1{{margin:0;font-size:1.875rem;line-height:1.2}} p{{margin:.75rem 0 0;color:#a3b0bd;overflow-wrap:anywhere}} p[role=alert]{{color:#f2bf66}}
-.button{{display:inline-flex;align-items:center;min-height:44px;margin-top:1.5rem;padding:0 1.25rem;border-radius:.375rem;background:#62cfea;color:#0b0f14;font-weight:700;text-decoration:none}}
-.button:hover{{background:#8addf2}} .button:focus-visible{{outline:2px solid #62cfea;outline-offset:3px}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f8;color:#17212b;font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif}}
+main{{box-sizing:border-box;width:100%;max-width:26rem;padding:2.5rem 2rem;background:#fff;border:1px solid #dde3e9;border-radius:.5rem}} h1{{margin:0;font-size:1.5rem;line-height:1.2}} p{{margin:.75rem 0 0;color:#53606d;overflow-wrap:anywhere}} p[role=alert]{{color:#a5211a}}
+.button{{display:inline-flex;align-items:center;min-height:44px;margin-top:1.5rem;padding:0 1.25rem;border-radius:.375rem;background:#0b5cad;color:#fff;font-weight:600;text-decoration:none}}
+.button:hover{{background:#084785}} .button:focus-visible{{outline:2px solid #0b5cad;outline-offset:3px}}
 </style></head><body><main><h1>Global Pulse Studio</h1><p>Turn news coverage into sourced documentary scripts.</p>{note}{action}</main></body></html>""",
         status_code=status, headers={"Cache-Control": "no-store"})
 

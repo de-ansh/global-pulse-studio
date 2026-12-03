@@ -12,7 +12,6 @@ interface Props extends ProjectContext {
   onRefresh: () => void;
   isRefreshing: boolean;
   onWriteScript: () => void;
-  onUpdateDuration: (mins: number) => void;
   onFindDisagreements: () => void;
   isFinding: boolean;
 }
@@ -29,7 +28,6 @@ export const Research: React.FC<Props> = (p) => {
   }, [project.id, p.isRefreshing, version]);
 
   const d = project.dossier;
-  const lengths = [...new Set([12, 18, 25, 35, project.target_duration_mins])].sort((a, b) => a - b);
   const tabs = [
     { id: 'claims', label: readiness ? `Claims (${readiness.total_claims})` : 'Claims' },
     { id: 'disagree', label: `Outlets compared (${d?.contradictions.length || 0})` },
@@ -45,13 +43,6 @@ export const Research: React.FC<Props> = (p) => {
       </ProjectHeader>
 
       {readiness && <Readiness readiness={readiness} />}
-
-      <label className="flex items-center gap-3 text-sm font-semibold">
-        Video length
-        <select className="field w-auto" value={project.target_duration_mins} onChange={(e) => p.onUpdateDuration(Number(e.target.value))}>
-          {lengths.map((m) => <option key={m} value={m}>{m} minutes</option>)}
-        </select>
-      </label>
 
       <Tabs label="Research" tabs={tabs} value={tab} onChange={setTab}>
         {tab === 'claims' ? (

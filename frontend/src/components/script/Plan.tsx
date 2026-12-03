@@ -3,9 +3,9 @@ import { NarrativeAngleOption, Project } from '../../types';
 import { api } from '../../api/client';
 import { Alert, Empty } from '../ui';
 
-interface Props { project: Project; onRefreshOutline: () => void; isGeneratingOutline: boolean; onSelectAngle: (title: string) => void; }
+interface Props { project: Project; onRefreshOutline: () => void; isGeneratingOutline: boolean; onSelectAngle: (title: string) => void; onUpdateDuration: (mins: number) => void; }
 
-export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingOutline, onSelectAngle }) => {
+export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingOutline, onSelectAngle, onUpdateDuration }) => {
   const [angles, setAngles] = useState<NarrativeAngleOption[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -14,11 +14,12 @@ export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingO
     return () => { live = false; };
   }, [project.id]);
   const outline = project.script_outline;
+  const lengths = [...new Set([12, 18, 25, 35, project.target_duration_mins])].sort((a, b) => a - b);
 
   return (
     <div className="space-y-10 max-w-3xl">
       <fieldset>
-        <legend className="text-lg font-semibold">Angle</legend>
+        <legend className="text-base font-semibold">Angle</legend>
         <p className="text-muted mt-1">Optional. Writing prompts built from the people and places in the coverage, not analysis of it.</p>
         {error && <Alert>Could not load angles: {error}</Alert>}
         {!angles && !error && <p className="meta mt-3" role="status">Loading angles…</p>}
@@ -38,6 +39,14 @@ export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingO
           ))}
         </div>
       </fieldset>
+
+      <div>
+        <label className="label" htmlFor="video-length">Video length</label>
+        <select id="video-length" className="field w-auto" value={project.target_duration_mins} onChange={(e) => onUpdateDuration(Number(e.target.value))}>
+          {lengths.map((m) => <option key={m} value={m}>{m} minutes</option>)}
+        </select>
+        <p className="meta mt-1">Changing this regenerates the outline.</p>
+      </div>
 
       {!outline ? (
         <Empty title="No outline yet">

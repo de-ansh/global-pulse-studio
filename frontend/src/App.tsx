@@ -372,12 +372,13 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen lg:flex">
       {/* A button, not #main: the hash holds the current view. */}
       <button className="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2" onClick={() => document.getElementById('main')?.focus()}>Skip to content</button>
-      <Navbar activeTab={activeTab} onTabChange={setActiveTab} email={me.email} />
+      <Navbar activeTab={activeTab} onTabChange={setActiveTab} email={me.email} projects={projects} projectId={activeProjectId} onSelectProject={setActiveProjectId} />
+      <div className="flex-1 min-w-0">
 
-      <main id="main" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 outline-none">
+      <main id="main" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-8 py-5 sm:py-8 outline-none">
         {activeTab === 'radar' && (
           <Discover
             version={storyVersion}
@@ -433,7 +434,6 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
               onRefresh={handleRefreshDossier}
               isRefreshing={isRefreshingDossier}
               onWriteScript={() => setActiveTab('studio')}
-              onUpdateDuration={handleUpdateDuration}
               onFindDisagreements={handleFindContradictions}
               isFinding={isFindingContradictions}
             />
@@ -445,12 +445,14 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
               onRefreshOutline={handleRefreshOutline}
               isGeneratingOutline={isGeneratingOutline}
               onSelectAngle={handleSelectAngle}
+              onUpdateDuration={handleUpdateDuration}
             />
           ))}
       </main>
-      <footer className="max-w-6xl mx-auto px-4 sm:px-6 py-6 meta">
+      <footer className="max-w-7xl mx-auto px-4 sm:px-8 py-6 meta">
         <a href="/docs" target="_blank" rel="noreferrer" className="link">API docs</a>
       </footer>
+      </div>
 
       {newProjectOpen && <NewProjectDialog onCreate={handleNewProject} onClose={() => setNewProjectOpen(false)} />}
       {confirmDialog}

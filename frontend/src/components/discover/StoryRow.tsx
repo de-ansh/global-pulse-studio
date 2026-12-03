@@ -9,28 +9,30 @@ export const storyTrust = (c: EventCluster): Trust => {
   return n >= 2 ? { label: `${n} independent sources`, tone: 'ok' } : { label: 'Single source', tone: 'warn' };
 };
 
+const SEVERITY: Record<string, Trust> = { crisis: { label: 'Crisis', tone: 'bad' }, escalating: { label: 'Escalating', tone: 'warn' } };
+
+// One column set, shared by the header and every row.
+export const STORY_GRID = 'xl:grid xl:grid-cols-[minmax(0,1fr)_13rem_8rem_7rem_6.5rem] xl:gap-x-6';
+
 interface Props { story: EventCluster; busy: boolean; onResearch: () => void; onOpen: () => void; }
 
 export const StoryRow: React.FC<Props> = ({ story, busy, onResearch, onOpen }) => {
   const places = [...(story.chokepoints || []), ...(story.key_actors || [])].slice(0, 4).join(', ');
-  const urgent = story.severity === 'crisis' || story.severity === 'escalating';
+  const severity = SEVERITY[story.severity];
   return (
-    <li className="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-8">
-      <div className="min-w-0 max-w-3xl">
-        <h2 className="break-words">
-          <button className="text-left hover:text-accent" onClick={onOpen}>{story.headline}</button>
-        </h2>
-        {story.summary && <p className="mt-1.5 text-sm text-muted line-clamp-2">{story.summary}</p>}
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <Status {...storyTrust(story)} />
-          {urgent && <Status label={story.severity === 'crisis' ? 'Crisis' : 'Escalating'} tone={story.severity === 'crisis' ? 'bad' : 'warn'} />}
-          <span className="meta">
-            {plural(story.article_count, 'report')}, {plural(story.source_count || 1, 'outlet')}, updated {day(story.last_updated)}
-          </span>
-        </div>
-        {places && <p className="meta mt-1">Involves {places}</p>}
+    <li className={`px-4 sm:px-6 py-4 hover:bg-page flex flex-wrap items-center xl:items-start gap-x-4 gap-y-2 ${STORY_GRID}`}>
+      <div className="min-w-0 w-full">
+        <h2 className="break-words"><button className="text-left hover:text-accent hover:underline underline-offset-4" onClick={onOpen}>{story.headline}</button></h2>
+        {story.summary && <p className="mt-1 text-sm text-muted line-clamp-2">{story.summary}</p>}
+        {places && <p className="meta mt-1">{places}</p>}
       </div>
-      <button className="btn self-start" disabled={busy} onClick={onResearch} aria-label={`Research: ${story.headline}`}>Research</button>
+      <div>
+        <Status {...storyTrust(story)} />
+        <p className="meta mt-1">{plural(story.article_count, 'report')}, {plural(story.source_count || 1, 'outlet')}</p>
+      </div>
+      <div>{severity ? <Status {...severity} /> : <span className="meta">Routine</span>}</div>
+      <p className="meta"><span className="xl:sr-only">Updated </span>{day(story.last_updated)}</p>
+      <button className="btn ml-auto xl:ml-0" disabled={busy} onClick={onResearch} aria-label={`Research: ${story.headline}`}>Research</button>
     </li>
   );
 };

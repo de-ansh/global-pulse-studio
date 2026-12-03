@@ -13,9 +13,10 @@ interface Props extends ProjectContext {
   onRefreshOutline: () => void;
   isGeneratingOutline: boolean;
   onSelectAngle: (title: string) => void;
+  onUpdateDuration: (mins: number) => void;
 }
 
-const TABS = [{ id: 'script', label: 'Script' }, { id: 'plan', label: 'Angle and outline' }];
+const TABS = [{ id: 'script', label: 'Script' }, { id: 'plan', label: 'Angle, length and outline' }];
 
 export const ScriptScreen: React.FC<Props> = (p) => {
   const { project } = p;
