@@ -72,7 +72,7 @@ npm install
 ```
 
 ### Configuration
-Every setting is optional and documented in [`backend/.env.example`](backend/.env.example). To configure keys:
+Google sign-in is required; every other setting is optional. All are documented in [`backend/.env.example`](backend/.env.example). To configure keys:
 ```bash
 cp backend/.env.example backend/.env   # then fill in the values you need and restart the backend
 ```
@@ -106,8 +106,8 @@ By default feeds are only scanned when you click Scan. To scan in the background
 echo 'GPS_SCAN_INTERVAL_MINUTES=30' >> backend/.env
 ```
 
-### Optional: Sign in with Google
-The app has no login by default (fine on localhost). Before exposing it on a network, turn on Google sign-in (OAuth 2.0 Authorization Code flow with PKCE, via OpenID Connect). Only the email addresses you list get in.
+### Required: Sign in with Google
+Every page and API route needs a signed-in user. Only the email addresses you list get in, and the app stays locked until this is configured. Only the sign-in routes and the `/api/health` probe are public.
 
 1. In [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**. Add these authorized redirect URIs:
    - `http://localhost:5173/api/auth/callback` for the Vite dev server;
@@ -121,7 +121,7 @@ GPS_AUTH_ALLOWED_EMAILS=["you@example.com"]
 GPS_OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/callback
 GPS_SESSION_SECRET=   # python -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
-Restart the backend. If the client ID is set but any of the other values is missing, the backend refuses to start. Sessions last 12 hours (`GPS_SESSION_HOURS`), and the `/api/health` probe stays open. The old `GPS_AUTH_PASSWORD` (HTTP Basic) login has been removed. If it is still set and Google sign-in is not configured, the backend refuses to start, so a deployment that was password-protected never comes back up open. Configure Google sign-in, or delete `GPS_AUTH_PASSWORD` if you really want the app open.
+Restart the backend. If any of these is missing, the login page says sign-in is not configured and the backend log names what is missing. Sessions last 12 hours (`GPS_SESSION_HOURS`). On a server, set `GPS_OAUTH_REDIRECT_URI` to `https://<your-domain>/api/auth/callback`.
 
 ### 2. Start the Backend API Server
 ```bash
