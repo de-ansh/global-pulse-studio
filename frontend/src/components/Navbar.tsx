@@ -1,18 +1,20 @@
 import React from 'react';
-import { Compass, FileText, FlaskConical, Rss } from 'lucide-react';
+import { Compass, FolderOpen, FileText, FlaskConical, Rss } from 'lucide-react';
 import { Project } from '../types';
 import { ProjectPicker } from './ProjectPicker';
 
 // Internal ids are kept stable so existing #/warroom/... links keep working.
-export type ActiveTab = 'radar' | 'warroom' | 'studio' | 'sources';
+export type ActiveTab = 'radar' | 'projects' | 'warroom' | 'studio' | 'sources';
 
 const TABS = {
   radar: { label: 'Discover', Icon: Compass },
+  projects: { label: 'Projects', Icon: FolderOpen },
   sources: { label: 'Feeds', Icon: Rss },
   warroom: { label: 'Research', Icon: FlaskConical },
   studio: { label: 'Script', Icon: FileText },
 };
-const MOBILE: ActiveTab[] = ['radar', 'warroom', 'studio', 'sources'];
+export const TAB_NAMES = Object.fromEntries(Object.entries(TABS).map(([id, t]) => [id, t.label])) as Record<ActiveTab, string>;
+const MOBILE: ActiveTab[] = ['radar', 'projects', 'warroom', 'studio', 'sources'];
 
 interface Props {
   activeTab: ActiveTab;
@@ -27,7 +29,7 @@ const SignOut: React.FC<{ email: string }> = ({ email }) => (
   <a href="/api/auth/logout" aria-label={`Sign out ${email}`} className="inline-flex items-center min-h-[44px] text-sm text-nav-ink hover:text-surface hover:underline">Sign out</a>
 );
 
-/** Sidebar on wide screens; a top bar with the same four destinations below that. */
+/** Sidebar on wide screens; a top bar with the same destinations below that. */
 export const Navbar: React.FC<Props> = ({ activeTab, onTabChange, email, projects, projectId, onSelectProject }) => {
   const item = (tab: ActiveTab) => {
     const { label, Icon } = TABS[tab];
@@ -49,9 +51,9 @@ export const Navbar: React.FC<Props> = ({ activeTab, onTabChange, email, project
       <div className="hidden lg:flex flex-col h-full p-3 overflow-y-auto">
         <p className="px-3 py-3 font-semibold">Global Pulse Studio</p>
         <nav aria-label="Main" className="mt-2 space-y-6">
-          <div className="space-y-1">{item('radar')}{item('sources')}</div>
+          <div className="space-y-1">{item('radar')}{item('projects')}{item('sources')}</div>
           <div className="space-y-1">
-            <p className="px-3 pb-1 text-sm text-nav-ink">Project</p>
+            <p className="px-3 pb-1 text-sm text-nav-ink">Current project</p>
             {projects.length > 0 && (
               <div className="px-1 pb-2"><ProjectPicker projects={projects} value={projectId} onSelect={onSelectProject} dark /></div>
             )}

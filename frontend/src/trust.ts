@@ -22,6 +22,23 @@ export const lineTrust = (beat: ScriptBeat): Trust | null => {
   return VERDICTS[beat.support?.verdict ?? 'not_checked'] ?? VERDICTS.not_checked;
 };
 
+/** Plain-language meaning of every label above. */
+export const MEANINGS: [string, string][] = [
+  ['Supported', 'A report we cite says this. It does not prove the fact is true.'],
+  ['Weak', 'A cited report backs only part of it. Reword it or find a better source.'],
+  ['Needs source', 'No cited report backs it. Add a source, or say it as opinion.'],
+  ['Contradicted', 'A cited report says something different. Fix it before recording.'],
+  ['Not checked', 'Nobody has compared it with its source yet.'],
+];
+
+/** Key ("act-line") of the next line after `from` that needs attention, wrapping round; or the next with one label. */
+export const nextLine = (script: NarrationScript, from: string | null, label?: string): string | null => {
+  const lines = script.content.acts.flatMap((act, a) => act.beats.map((beat, b) => ({ key: `${a}-${b}`, trust: lineTrust(beat) })));
+  const start = lines.findIndex((l) => l.key === from) + 1;
+  return [...lines.slice(start), ...lines.slice(0, start)]
+    .find((l) => l.key !== from && l.trust && (label ? l.trust.label === label : l.trust.tone !== 'ok'))?.key ?? null;
+};
+
 export const countTrust = (script: NarrationScript): Record<string, number> => {
   const counts: Record<string, number> = {};
   for (const act of script.content.acts)

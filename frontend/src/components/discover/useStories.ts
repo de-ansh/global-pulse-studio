@@ -4,6 +4,16 @@ import { api } from '../../api/client';
 
 export interface StoryFilters { q: string; severity: string; minScore: number; minOutlets: number; india: boolean; }
 export const NO_FILTERS: StoryFilters = { q: '', severity: '', minScore: 0, minOutlets: 1, india: false };
+/** Filters as link text: only what differs from the default. Anything unreadable falls back to no filters. */
+export const formatFilters = (f: StoryFilters) => (JSON.stringify(f) === JSON.stringify(NO_FILTERS) ? '' : JSON.stringify(f));
+export const parseFilters = (text: string): StoryFilters => {
+  try {
+    const f = JSON.parse(text);
+    return { q: String(f.q ?? '').slice(0, 200), severity: String(f.severity ?? ''), minScore: Number(f.minScore) || 0, minOutlets: Number(f.minOutlets) || 1, india: f.india === true };
+  } catch {
+    return NO_FILTERS;
+  }
+};
 const PAGE = 20;
 
 const query = (f: StoryFilters, offset: number) =>

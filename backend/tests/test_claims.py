@@ -29,7 +29,7 @@ async def test_claim_ledger_lifecycle(client: AsyncClient, db_session):
     assert upd.json()["status_changed_at"] is not None
 
     export = (await client.get(f"/api/projects/{proj_id}/export")).text
-    assert "WARNING: 1 of 2 claims are not confirmed" in export
+    assert "WARNING: 1 of 2 facts are not confirmed" in export
     assert "**[CONFIRMED]** Tanker seized on 20 Oct" in export
     assert "**[UNVERIFIED]** Crew of 23 detained" in export
     assert "[AIS track](https://example.com/ais)" in export
@@ -65,7 +65,7 @@ async def test_export_blocks_on_false_claims(client: AsyncClient, db_session):
     await client.patch(f"/api/projects/{proj_id}/claims/{claim['id']}", json={"status": "unverified"})
     allowed = await client.get(f"/api/projects/{proj_id}/export")
     assert allowed.status_code == 200
-    assert "WARNING: 1 of 1 claims are not confirmed" in allowed.text
+    assert "WARNING: 1 of 1 facts are not confirmed" in allowed.text
 
 
 @pytest.mark.asyncio

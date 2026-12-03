@@ -111,6 +111,7 @@ export interface Claim {
   evidence: ClaimEvidence[];
   created_at: string;
   status_changed_at?: string | null;
+  status_changed_by?: string | null;
   ai_check?: ClaimCheck | null;
 }
 
@@ -248,6 +249,14 @@ export interface Project {
   script_outline?: ScriptOutline | null;
 }
 
+export interface ProjectOverview extends Project {
+  total_claims: number;
+  unverified_claims: number;
+  disputed_claims: number;
+  has_script: boolean;
+  script_lines_open: number;
+}
+
 export interface NarrativeAngleOption {
   id: string;
   title: string;
@@ -275,6 +284,7 @@ export interface ScriptLine {
 }
 
 export interface ScriptBeat extends ScriptLine {
+  history?: (ScriptLine & { by: string | null; at: string })[]; // what each edit replaced, oldest first
   broll?: string;
   issues?: string[]; // set by the backend's citation check
   support?: SupportResult; // set by the AI citation check
@@ -328,6 +338,8 @@ export interface ProjectReadiness {
   governance_warning?: string | null;
   state_controlled_sources: number;
   governance_penalty: number;
+  has_script: boolean;
+  script_lines_open: number;
   checklist: ReadinessChecklistItem[];
   warnings: string[];
 }

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { EventCluster, Source } from '../../types';
+import { useUrlState } from '../../useUrlState';
 import { Alert, Empty, Skeleton } from '../ui';
 import { StoryDetail } from './StoryDetail';
 import { STORY_GRID, StoryRow } from './StoryRow';
-import { NO_FILTERS, StoryFilters, useStories } from './useStories';
+import { formatFilters, NO_FILTERS, parseFilters, StoryFilters, useStories } from './useStories';
 
 interface Props {
   version: number; // bump to refetch after a scan or a feed deletion
@@ -16,11 +17,13 @@ interface Props {
 }
 
 export const Discover: React.FC<Props> = ({ version, sources, onResearch, onNewProject, isCreating, onScan, isScanning }) => {
-  const [filters, setFilters] = useState<StoryFilters>(NO_FILTERS);
+  const [link, setLink] = useUrlState('stories', '');
+  const filters = parseFilters(link);
+  const setFilters = (f: StoryFilters) => setLink(formatFilters(f));
   const [showFilters, setShowFilters] = useState(false);
   const [open, setOpen] = useState<EventCluster | null>(null);
   const { stories, loading, loadingMore, hasMore, error, reload, loadMore } = useStories(filters, version);
-  const set = (patch: Partial<StoryFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<StoryFilters>) => setFilters({ ...filters, ...patch });
   const { q, ...rest } = filters;
   const active = [rest.severity, rest.minScore, rest.minOutlets > 1, rest.india].filter(Boolean).length;
   const filtered = active > 0 || q.trim() !== '';

@@ -36,6 +36,31 @@ export const Empty: React.FC<{ title: string; children?: React.ReactNode }> = ({
   </div>
 );
 
+/** A plain-language explanation, one click away. */
+export const Help: React.FC<{ title?: string; items: [string, string][] }> = ({ title = 'What do these words mean?', items }) => (
+  <details className="text-sm">
+    <summary className="inline-flex items-center min-h-[44px] sm:min-h-[32px] font-medium text-accent hover:underline underline-offset-4">{title}</summary>
+    <dl className="mt-1 max-w-prose space-y-2">
+      {items.map(([term, text]) => <div key={term}><dt className="font-medium">{term}</dt><dd className="text-muted">{text}</dd></div>)}
+    </dl>
+  </details>
+);
+
+/** For slow jobs: what is happening, for how long, and whether to wait. */
+export const Working: React.FC<{ label: string }> = ({ label }) => {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <p className="meta">
+      <span role="status">{label} This can take a minute. Stay on this screen until it finishes.</span>{' '}
+      <span aria-hidden className="tabular-nums">{seconds}s</span>
+    </p>
+  );
+};
+
 export const Skeleton: React.FC<{ label: string }> = ({ label }) => (
   <div aria-busy="true" aria-label={label} role="status" className="space-y-3">
     {[1, 2, 3, 4, 5].map((i) => <div key={i} className="h-16 rounded-md bg-idle animate-pulse" />)}
@@ -154,6 +179,12 @@ export const Tabs: React.FC<{ label: string; tabs: TabDef[]; value: string; onCh
   label, tabs, value, onChange, children,
 }) => {
   const base = useId();
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // On phones the row scrolls sideways: bring the chosen tab into view without moving the page.
+    const el = document.getElementById(`${base}-${value}`);
+    if (el && list.current) list.current.scrollLeft = el.offsetLeft - list.current.offsetLeft - 16;
+  }, [value, tabs.map((t) => t.label).join()]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const i = tabs.findIndex((t) => t.id === value);
     const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
@@ -165,7 +196,7 @@ export const Tabs: React.FC<{ label: string; tabs: TabDef[]; value: string; onCh
   };
   return (
     <div className="rounded-lg border border-line bg-surface">
-      <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex flex-wrap gap-x-6 px-4 sm:px-6 border-b border-line">
+      <div ref={list} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex sm:flex-wrap gap-x-6 px-4 sm:px-6 border-b border-line overflow-x-auto overflow-y-hidden">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -175,7 +206,7 @@ export const Tabs: React.FC<{ label: string; tabs: TabDef[]; value: string; onCh
             aria-controls={`${base}-panel`}
             tabIndex={t.id === value ? 0 : -1}
             onClick={() => onChange(t.id)}
-            className={`min-h-[44px] -mb-px border-b-2 text-sm font-semibold ${t.id === value ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'}`}
+            className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 text-sm font-semibold ${t.id === value ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'}`}
           >
             {t.label}
           </button>

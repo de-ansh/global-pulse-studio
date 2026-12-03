@@ -30,7 +30,7 @@ export const Feeds: React.FC<Props> = (p) => {
       <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
           <h1>News feeds</h1>
-          <p className="mt-1 text-sm text-muted max-w-prose">The outlets stories are gathered from. Changes affect the whole team.</p>
+          <p className="mt-1 text-sm text-muted max-w-prose">The outlets stories are gathered from. Changes affect the whole team. Reliability is a rating set for each feed, not a measurement.</p>
         </div>
         <div className="flex flex-wrap gap-3 shrink-0">
           <button className="btn" onClick={p.onSeedDefaults} disabled={p.isSeeding}>{p.isSeeding ? 'Adding…' : 'Add default feeds'}</button>

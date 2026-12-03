@@ -91,6 +91,8 @@ class Claim(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     status_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    status_changed_by: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)  # email, or None for an automatic verdict
+
     # Latest AI evidence check, eager-loaded so every claim response can include it.
     ai_check: Mapped[Optional["ClaimCheck"]] = relationship(
         "ClaimCheck", uselist=False, lazy="selectin", cascade="all, delete-orphan", passive_deletes=True

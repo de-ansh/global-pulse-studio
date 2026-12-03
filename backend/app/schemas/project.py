@@ -75,6 +75,7 @@ class ClaimResponse(BaseModel):
     evidence: List[Dict[str, Any]] = []
     created_at: datetime
     status_changed_at: Optional[datetime] = None
+    status_changed_by: Optional[str] = None
     ai_check: Optional[ClaimCheckResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -161,6 +162,15 @@ class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ProjectOverviewResponse(ProjectResponse):
+    """What the Projects page needs to show where each project stands."""
+    total_claims: int
+    unverified_claims: int
+    disputed_claims: int
+    has_script: bool
+    script_lines_open: int
+
+
 class ProjectDetailResponse(ProjectResponse):
     dossier: Optional[DossierResponse] = None
     script_outline: Optional[ScriptOutlineResponse] = None
@@ -190,6 +200,8 @@ class ProjectReadinessResponse(BaseModel):
     governance_warning: Optional[str] = None
     state_controlled_sources: int = 0
     governance_penalty: int = 0
+    has_script: bool = False
+    script_lines_open: int = 0
     checklist: List[ReadinessChecklistItem] = []
     warnings: List[str] = []
 

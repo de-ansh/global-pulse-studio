@@ -36,6 +36,7 @@ async def edit(client, pid, new, expected, act=0, n=0):
 async def test_edit_resets_only_that_lines_check_and_readiness(client, script):
     ready = (await client.get(f"/api/projects/{script}/readiness")).json()
     assert ready["script_support_checked"] is True
+    assert ready["has_script"] is True and ready["script_lines_open"] == 0
 
     res = await edit(client, script, line(narration="  Traffic fell sharply.  "), line())
     assert res.status_code == 200
@@ -47,6 +48,7 @@ async def test_edit_resets_only_that_lines_check_and_readiness(client, script):
     assert body["stats"]["word_count"] == 8
 
     ready = (await client.get(f"/api/projects/{script}/readiness")).json()
+    assert ready["script_lines_open"] == 1
     assert ready["script_support_checked"] is False  # the old pass must not cover new wording
 
 
@@ -122,3 +124,26 @@ def test_act_times_are_continuous_and_fill_the_length(mins):
     assert all(a[1] == b[0] for a, b in zip(spans, spans[1:]))
     assert spans == [sorted(s) for s in spans]
     assert acts[0]["target_timestamp"] == acts[0]["timecode"]
+
+
+@pytest.mark.asyncio
+async def test_history_records_who_replaced_what(client, script):
+    for i in range(22):
+        before = line() if i == 0 else line(narration=f"v{i - 1}")
+        assert (await edit(client, script, line(narration=f"v{i}"), before)).status_code == 200
+    history = (await client.get(f"/api/projects/{script}/script")).json()["content"]["acts"][0]["beats"][0]["history"]
+    assert len(history) == 20 and history[-1]["narration"] == "v20" and "@" in history[-1]["by"]
+
+
+@pytest.mark.asyncio
+async def test_overview_counts_and_freshness(client, script):
+    other = (await client.post("/api/projects", json={"title": "Newer"})).json()["id"]
+    claim = (await client.post(f"/api/projects/{script}/claims", json={"text": "Traffic fell in May"})).json()
+    res = await client.patch(f"/api/projects/{script}/claims/{claim['id']}", json={"status": "disputed"})
+    assert "@" in res.json()["status_changed_by"]
+    await edit(client, script, line(narration="New."), line())
+    rows = (await client.get("/api/projects/overview")).json()
+    assert [r["id"] for r in rows] == [script, other]  # editing moves a project to the top
+    assert (rows[0]["total_claims"], rows[0]["disputed_claims"], rows[0]["unverified_claims"]) == (1, 1, 0)
+    assert rows[0]["has_script"] and rows[0]["script_lines_open"] == 1
+    assert not rows[1]["has_script"] and rows[1]["total_claims"] == 0

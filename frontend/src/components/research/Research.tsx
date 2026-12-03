@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Project, ProjectReadiness } from '../../types';
-import { api } from '../../api/client';
+import React, { useState } from 'react';
+import { Project } from '../../types';
 import { ProjectContext, ProjectHeader } from '../ProjectHeader';
+import { useUrlState } from '../../useUrlState';
+import { useReadiness } from '../ProjectSteps';
 import { day, Empty, Ext, Tabs } from '../ui';
 import { ClaimList } from './ClaimList';
 import { Disagreements } from './Disagreements';
@@ -18,18 +19,13 @@ interface Props extends ProjectContext {
 
 export const Research: React.FC<Props> = (p) => {
   const { project } = p;
-  const [tab, setTab] = useState('claims');
-  const [readiness, setReadiness] = useState<ProjectReadiness | null>(null);
+  const [tab, setTab] = useUrlState('research', 'claims');
   const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api.getProjectReadiness(project.id).then((r) => live && setReadiness(r)).catch(() => live && setReadiness(null));
-    return () => { live = false; };
-  }, [project.id, p.isRefreshing, version]);
+  const readiness = useReadiness(project.id, version, p.isRefreshing);
 
   const d = project.dossier;
   const tabs = [
-    { id: 'claims', label: readiness ? `Claims (${readiness.total_claims})` : 'Claims' },
+    { id: 'claims', label: readiness ? `Facts to check (${readiness.total_claims})` : 'Facts to check' },
     { id: 'disagree', label: `Outlets compared (${d?.contradictions.length || 0})` },
     { id: 'timeline', label: `Timeline (${d?.timeline_events.length || 0})` },
     { id: 'people', label: 'People and places' },
@@ -38,7 +34,7 @@ export const Research: React.FC<Props> = (p) => {
 
   return (
     <div className="space-y-6">
-      <ProjectHeader {...p} menu={[{ label: p.isRefreshing ? 'Refreshing…' : 'Refresh research', onSelect: p.onRefresh, disabled: p.isRefreshing }]}>
+      <ProjectHeader {...p} readiness={readiness} menu={[{ label: p.isRefreshing ? 'Refreshing…' : 'Refresh research', onSelect: p.onRefresh, disabled: p.isRefreshing }]}>
         <button className="btn btn-primary" onClick={p.onWriteScript}>Write the script</button>
       </ProjectHeader>
 
@@ -81,7 +77,7 @@ export const Research: React.FC<Props> = (p) => {
             </section>
             <section>
               <h2>Places</h2>
-              <h3 className="mt-3">Chokepoints</h3>
+              <h3 className="mt-3">Strategic narrow passages</h3>
               <p className="text-muted">{d.geography.chokepoints.join(', ') || 'None detected'}</p>
               <h3 className="mt-3">Corridors</h3>
               <p className="text-muted">{d.geography.key_corridors.join(', ') || 'None detected'}</p>

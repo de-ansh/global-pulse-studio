@@ -5,7 +5,7 @@ export interface Features {
   factcheck: boolean; // Google Fact Check key configured
 }
 
-export const AI_DISABLED_HINT = 'AI features are off. An admin can turn them on by setting GPS_GEMINI_API_KEY on the server.';
+export const AI_DISABLED_HINT = 'AI features are off. Ask your admin to turn them on.';
 
 // Fetched once per page load and shared; assumes "on" until known so buttons don't flash disabled.
 let cached: Promise<Features> | null = null;

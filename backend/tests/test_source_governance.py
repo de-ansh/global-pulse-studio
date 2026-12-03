@@ -146,7 +146,7 @@ async def test_readiness_penalizes_state_controlled_corroboration(client: AsyncC
     sheet = (await client.get(f"/api/projects/{proj_id}/source-sheet")).json()
     assert sheet["governance_risk"] == "high"
     assert sheet["state_controlled_sources"] == 2
-    assert "Source Governance" in sheet["markdown"]
+    assert "Use of state-run sources" in sheet["markdown"]
     assert "HIGH" in sheet["markdown"]
 
 

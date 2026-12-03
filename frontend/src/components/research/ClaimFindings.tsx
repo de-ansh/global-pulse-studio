@@ -38,8 +38,8 @@ export const CrossCheck: React.FC<{ result: ClusterCrossCheckResult }> = ({ resu
   <div className="panel space-y-3 text-sm" role="status">
     <Status {...(CROSS[r.status] ?? { label: r.status.replace(/_/g, ' '), tone: 'none' })} />
     <p>{r.summary}</p>
-    <p className="text-muted">{plural(r.independent_origins, 'independent source')} across {plural(r.total_checked, 'report')}</p>
-    {r.auto_confirmed && <p className="text-ok">Confirmed automatically: two or more independent sources report it.</p>}
+    <p className="text-muted">{plural(r.independent_origins, 'separate original report')} across {plural(r.total_checked, 'report')}</p>
+    {r.auto_confirmed && <p className="text-ok">Confirmed automatically: two or more separate reports say so.</p>}
     {r.recommendation && <p>{r.recommendation}</p>}
     {r.governance_warning && <p className="text-warn">{r.governance_warning}</p>}
     {r.superseded_warning && <p className="text-warn">Possible correction or retraction: {r.superseded_warning}</p>}

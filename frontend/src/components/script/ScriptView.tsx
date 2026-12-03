@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { NarrationScript } from '../../types';
-import { countTrust, lineTrust, Tone } from '../../trust';
-import { day, Ext, plural, Status } from '../ui';
+import { countTrust, lineTrust, MEANINGS, nextLine, Tone } from '../../trust';
+import { useUrlState } from '../../useUrlState';
+import { day, Ext, Help, plural, Status } from '../ui';
 import { LinePanel } from './LinePanel';
 import { ScriptState } from './useScript';
 
@@ -10,7 +11,10 @@ const SUMMARY: [string, Tone][] = [['Supported', 'ok'], ['Weak', 'warn'], ['Need
 interface Props { script: NarrationScript; projectTitle: string; state: ScriptState; onCheck: () => void; canCheck: boolean; }
 
 export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onCheck, canCheck }) => {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [line, setLine] = useUrlState('line', '');
+  const selected = line || null;
+  const setSelected = (next: string | null | ((from: string | null) => string | null)) =>
+    setLine((from) => (typeof next === 'function' ? next(from || null) : next) ?? '');
   const [draft, setDraft] = useState(false); // an open edit: switching lines would discard it
   const { content, stats } = script;
   const counts = countTrust(script);
@@ -31,13 +35,18 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
     <div className="space-y-6">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          {SUMMARY.filter(([l]) => counts[l]).map(([l, tone]) => <Status key={l} label={`${counts[l]} ${l.toLowerCase()}`} tone={tone} />)}
+          {SUMMARY.filter(([l]) => counts[l]).map(([l, tone]) => tone === 'ok' ? <Status key={l} label={`${counts[l]} ${l.toLowerCase()}`} tone={tone} /> : (
+            <button key={l} className="btn-text" disabled={draft} aria-label={`${counts[l]} ${l.toLowerCase()}: go to the next one`} onClick={() => setSelected((from) => nextLine(script, from, l) ?? from)}>
+              <Status label={`${counts[l]} ${l.toLowerCase()}`} tone={tone} /> Show
+            </button>
+          ))}
           {counts['Not checked'] > 0 && <button className="btn" disabled={!canCheck} onClick={onCheck}>Check lines with AI</button>}
         </div>
         <p className="meta max-w-prose">
-          “Supported” means a cited report backs the line. It does not mean the fact was independently confirmed. About {stats.word_count} words
+          About {stats.word_count} words
           (target {stats.target_words}), written by {script.model} on {day(script.created_at)}.
         </p>
+        <Help items={MEANINGS} />
       </div>
 
       <div className={beat ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10 pb-[55vh] lg:pb-0' : ''}>
@@ -77,13 +86,13 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
             <ul className="divide-y divide-line">
               {script.sources.map((s) => (
                 <li key={s.id} className="py-2 text-sm">
-                  {s.kind === 'article' ? <><Ext href={s.url}>{s.title}</Ext> <span className="text-muted">{s.outlet}, {s.published_at}</span></> : <>Claim ({s.status}): {s.text}</>}
+                  {s.kind === 'article' ? <><Ext href={s.url}>{s.title}</Ext> <span className="text-muted">{s.outlet}, {s.published_at}</span></> : <>Your fact ({s.status}): {s.text}</>}
                 </li>
               ))}
             </ul>
           </details>
         </div>
-        {beat && <LinePanel key={`${script.id}-${selected}`} act={a} line={b} beat={beat} sources={script.sources} shot={shotFor(a, b)} state={state} onDraft={setDraft} onClose={close} />}
+        {beat && <LinePanel key={`${script.id}-${selected}`} act={a} line={b} beat={beat} sources={script.sources} shot={shotFor(a, b)} state={state} onDraft={setDraft} onNext={nextLine(script, selected) ? () => setSelected((from) => nextLine(script, from)) : undefined} onClose={close} />}
       </div>
     </div>
   );

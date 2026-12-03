@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -28,6 +28,7 @@ from app.schemas.project import (
     ProjectUpdate,
     ProjectResponse,
     ProjectDetailResponse,
+    ProjectOverviewResponse,
     DossierResponse,
     ScriptOutlineResponse,
     ScriptLineUpdate,
@@ -96,6 +97,35 @@ async def create_project(payload: ProjectCreate, request: Request, db: AsyncSess
     await db.commit()
     await db.refresh(project)
     return project
+
+
+async def _touch(db: AsyncSession, project_id: str) -> None:
+    """Editing a project's facts or script counts as updating the project."""
+    await db.execute(update(Project).where(Project.id == project_id).values(updated_at=datetime.now(timezone.utc)))
+
+
+@router.get("/overview", response_model=List[ProjectOverviewResponse])
+async def projects_overview(db: AsyncSession = Depends(get_db)):
+    """Every project with the counts that decide its next step.
+
+    shortcut: reads every script to count open lines; store the count on Script past a few hundred projects.
+    """
+    projects = (await db.execute(select(Project).order_by(Project.updated_at.desc()))).scalars().all()
+    scripts = dict((await db.execute(select(Script.project_id, Script.content))).all())
+    counts: dict = {}
+    for pid, claim_status, n in await db.execute(select(Claim.project_id, Claim.status, func.count()).group_by(Claim.project_id, Claim.status)):
+        counts.setdefault(pid, {})[claim_status] = n
+    return [
+        ProjectOverviewResponse(
+            **ProjectResponse.model_validate(p).model_dump(),
+            total_claims=sum(counts.get(p.id, {}).values()),
+            unverified_claims=counts.get(p.id, {}).get("unverified", 0),
+            disputed_claims=counts.get(p.id, {}).get("disputed", 0),
+            has_script=p.id in scripts,
+            script_lines_open=scriptwriter.open_lines(scripts[p.id]) if p.id in scripts else 0,
+        )
+        for p in projects
+    ]
 
 
 @router.get("/{project_id}", response_model=ProjectDetailResponse)
@@ -212,13 +242,14 @@ async def create_claim(project_id: str, payload: ClaimCreate, db: AsyncSession =
         evidence=evidence_data,
     )
     db.add(claim)
+    await _touch(db, project_id)
     await db.commit()
     await db.refresh(claim)
     return claim
 
 
 @router.patch("/{project_id}/claims/{claim_id}", response_model=ClaimResponse)
-async def update_claim(project_id: str, claim_id: str, payload: ClaimUpdate, db: AsyncSession = Depends(get_db)):
+async def update_claim(project_id: str, claim_id: str, payload: ClaimUpdate, request: Request, db: AsyncSession = Depends(get_db)):
     """Edit a claim, attach evidence, or record a verdict."""
     claim = await _get_claim_or_404(db, project_id, claim_id)
     if payload.text is not None:
@@ -244,6 +275,7 @@ async def update_claim(project_id: str, claim_id: str, payload: ClaimUpdate, db:
     if payload.status is not None and payload.status != claim.status:
         claim.status = payload.status
         claim.status_changed_at = datetime.now(timezone.utc)
+        claim.status_changed_by = auth.session_email(request)
         if claim.status in {"confirmed", "disputed", "false"}:
             c_hash = hashlib.sha256(verifier._normalize(claim.text).encode("utf-8")).hexdigest()
             cached = await db.get(VerifiedClaimCache, c_hash)
@@ -264,6 +296,7 @@ async def update_claim(project_id: str, claim_id: str, payload: ClaimUpdate, db:
                 cached.attributed_to = claim.attributed_to
                 cached.evidence = claim.evidence or []
                 cached.verified_in_project_id = project_id
+    await _touch(db, project_id)
     await db.commit()
     await db.refresh(claim)
     return claim
@@ -274,6 +307,7 @@ async def delete_claim(project_id: str, claim_id: str, db: AsyncSession = Depend
     """Remove a claim from the ledger."""
     claim = await _get_claim_or_404(db, project_id, claim_id)
     await db.delete(claim)
+    await _touch(db, project_id)
     await db.commit()
 
 
@@ -313,7 +347,7 @@ async def get_claim_cache_match(project_id: str, claim_id: str, db: AsyncSession
 
 
 @router.post("/{project_id}/claims/{claim_id}/apply-cache", response_model=ClaimResponse)
-async def apply_cached_claim_verification(project_id: str, claim_id: str, db: AsyncSession = Depends(get_db)):
+async def apply_cached_claim_verification(project_id: str, claim_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Apply cached verdict and evidence from a prior project's verification."""
     claim = await _get_claim_or_404(db, project_id, claim_id)
     c_hash = hashlib.sha256(verifier._normalize(claim.text).encode("utf-8")).hexdigest()
@@ -322,6 +356,7 @@ async def apply_cached_claim_verification(project_id: str, claim_id: str, db: As
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No cached verification found.")
     claim.status = cached.status
     claim.status_changed_at = datetime.now(timezone.utc)
+    claim.status_changed_by = auth.session_email(request)
     if cached.epistemic_level:
         claim.epistemic_level = cached.epistemic_level
     if cached.attributed_to:
@@ -528,6 +563,7 @@ async def crosscheck_claim_cluster(project_id: str, claim_id: str, db: AsyncSess
     ):
         claim.status = "confirmed"
         claim.status_changed_at = datetime.now(timezone.utc)
+        claim.status_changed_by = None
         c_hash = hashlib.sha256(verifier._normalize(claim.text).encode("utf-8")).hexdigest()
         cached = await db.get(VerifiedClaimCache, c_hash)
         if not cached:
@@ -866,7 +902,7 @@ async def _commit_script(db: AsyncSession) -> None:
 
 
 @router.patch("/{project_id}/script/lines/{act}/{line}", response_model=ScriptResponse)
-async def edit_script_line(project_id: str, act: int, line: int, payload: ScriptLineUpdate, db: AsyncSession = Depends(get_db)):
+async def edit_script_line(project_id: str, act: int, line: int, payload: ScriptLineUpdate, request: Request, db: AsyncSession = Depends(get_db)):
     """Edit one line (0-based act and line). The line's AI check is dropped, because it judged the old wording."""
     row = (
         await db.execute(
@@ -891,11 +927,17 @@ async def edit_script_line(project_id: str, act: int, line: int, payload: Script
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unknown sources: {', '.join(sorted(unknown))}")
 
+    previous = {
+        "by": auth.session_email(request), "at": datetime.now(timezone.utc).isoformat(),
+        **{k: beat.get(k) for k in ("kind", "narration", "citations")},
+    }
+    beat["history"] = [*beat.get("history", []), previous][-20:]  # what each edit replaced, and who made it
     beat.update(kind=payload.kind, narration=payload.narration, citations=citations)
     beat.pop("support", None)
     stats = scriptwriter.verify_script(content, script.sources, minutes)
     support = scriptwriter.support_summary(content)
     script.content, script.stats = content, {**stats, "support": support} if support else stats
+    await _touch(db, project_id)
     await _commit_script(db)
     await db.refresh(script)
     return script
@@ -1063,74 +1105,74 @@ async def get_project_readiness(project_id: str, db: AsyncSession = Depends(get_
     checklist = [
         ReadinessChecklistItem(
             id="multi_source",
-            label="Multi-Source Grounding",
+            label="At least two separate reports",
             passed=independent_origins >= 2,
-            detail=f"{independent_origins} independent origin(s) across {total_sources} source(s)."
+            detail=f"{independent_origins} separate report(s) across {total_sources} source(s)."
             if independent_origins >= 2
-            else "Single-source or uncorroborated; ingest secondary reporting before finalizing.",
+            else "Only one original report. Find a second before you record.",
         ),
         ReadinessChecklistItem(
             id="source_governance",
-            label="Source Governance",
+            label="Not relying on state-run media",
             passed=governance_risk in ("none", "low"),
             detail=(
-                f"{state_controlled_sources} state-controlled source(s) out of {total_sources}."
+                f"{state_controlled_sources} state-run source(s) out of {total_sources}."
                 if governance_risk in ("none", "low")
-                else (governance_warning or "Corroboration relies on state-directed media.")
+                else (governance_warning or "The story relies on state-run media.")
             ),
         ),
         ReadinessChecklistItem(
             id="claims_reviewed",
-            label="Claim Ledger Verification",
+            label="Every fact checked",
             passed=total_claims > 0 and unverified_claims == 0,
-            detail=f"All {total_claims} claims reviewed ({confirmed_claims} confirmed)."
+            detail=f"All {total_claims} facts reviewed ({confirmed_claims} confirmed)."
             if (total_claims > 0 and unverified_claims == 0)
-            else f"{unverified_claims} unverified claim(s) remaining in ledger.",
+            else f"{unverified_claims} fact(s) not checked yet.",
         ),
         ReadinessChecklistItem(
             id="claim_origins",
-            label="Per-Claim Independent Origins",
+            label="Each confirmed fact has two reports",
             passed=confirmed_claims > 0 and not under_corroborated,
-            detail=f"All {confirmed_claims} confirmed claim(s) cite at least 2 independent origins."
+            detail=f"All {confirmed_claims} confirmed fact(s) appear in at least 2 separate reports."
             if (confirmed_claims > 0 and not under_corroborated)
             else (
-                f"{len(under_corroborated)} confirmed claim(s) cite fewer than 2 independent origins."
+                f"{len(under_corroborated)} confirmed fact(s) appear in fewer than 2 separate reports."
                 if under_corroborated
-                else "No confirmed claims to corroborate yet."
+                else "No confirmed facts yet."
             ),
         ),
         ReadinessChecklistItem(
             id="no_contradictions",
-            label="Contradiction Freedom",
+            label="Nothing false or contradicted",
             passed=false_claims == 0 and contradicted_statements == 0,
-            detail="No claims or script lines marked false or contradicted."
+            detail="No facts or script lines marked false or contradicted."
             if (false_claims == 0 and contradicted_statements == 0)
-            else f"{false_claims} false claim(s), {contradicted_statements} contradicted line(s) detected.",
+            else f"{false_claims} false fact(s), {contradicted_statements} contradicted line(s) detected.",
         ),
         ReadinessChecklistItem(
             id="script_verified",
-            label="Script Evidence Check",
+            label="Script lines checked against sources",
             passed=script_support_checked and contradicted_statements == 0,
-            detail="Script statements verified character-for-character against sources."
+            detail="Every cited line was compared with its source. Weak lines may still need work."
             if script_support_checked
-            else (f"{unchecked_lines} script line(s) not checked." if unchecked_lines else "Script not yet checked with AI evidence verifier."),
+            else (f"{unchecked_lines} script line(s) not checked." if unchecked_lines else "The script has not been checked yet."),
         ),
     ]
 
     warnings = []
     if false_claims > 0:
-        warnings.append(f"{false_claims} claim(s) marked false in Claim Ledger.")
+        warnings.append(f"{false_claims} fact(s) marked false.")
     if contradicted_statements > 0:
-        warnings.append(f"{contradicted_statements} script beat(s) contradicted by sources.")
+        warnings.append(f"{contradicted_statements} script line(s) contradicted by a source.")
     if unverified_claims > 0:
-        warnings.append(f"{unverified_claims} claim(s) still unverified in ledger.")
+        warnings.append(f"{unverified_claims} fact(s) not checked yet.")
     if under_corroborated:
         warnings.append(
-            f"{len(under_corroborated)} confirmed claim(s) cite fewer than 2 independent origins; "
-            "corroborate them before export."
+            f"{len(under_corroborated)} confirmed fact(s) appear in fewer than 2 separate reports; "
+            "find another source before export."
         )
     if independent_origins < 2:
-        warnings.append("Project relies on fewer than 2 independent news origins.")
+        warnings.append("The story has fewer than 2 separate original reports.")
     if governance_warning:
         warnings.append(governance_warning)
 
@@ -1151,6 +1193,8 @@ async def get_project_readiness(project_id: str, db: AsyncSession = Depends(get_
         governance_warning=governance_warning,
         state_controlled_sources=state_controlled_sources,
         governance_penalty=governance_penalty,
+        has_script=project.script is not None,
+        script_lines_open=scriptwriter.open_lines(project.script.content) if project.script else 0,
         checklist=checklist,
         warnings=warnings,
     )
@@ -1194,15 +1238,15 @@ async def get_project_source_sheet(project_id: str, db: AsyncSession = Depends(g
 
     md_lines = [
         f"# Fact-Check & Citation Source Sheet: {project.title}",
-        f"> Generated on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} | Audit Readiness Score: **{readiness.score}/100** ({readiness.status.upper()})",
+        f"> Generated on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} | Readiness score: **{readiness.score}/100**",
         "",
-        "## 1. Verified Claim Ledger",
-        "| Status | Claim | Primary Evidence | Archive Permalink | Verified Quote |",
+        "## 1. Facts and your verdicts",
+        "| Status | Fact | Evidence | Archive Permalink | Verified Quote |",
         "| :--- | :--- | :--- | :--- | :--- |",
     ]
 
     if not citations:
-        md_lines.append("| — | *No claims recorded in ledger* | — | — | — |")
+        md_lines.append("| — | *No facts recorded* | — | — | — |")
     else:
         for cit in citations:
             stat_badge = f"`{cit.status.upper()}`"
@@ -1214,7 +1258,7 @@ async def get_project_source_sheet(project_id: str, db: AsyncSession = Depends(g
 
     md_lines.extend([
         "",
-        "## 2. Primary & Secondary Sources",
+        "## 2. Sources",
         "| ID | Title / Outlet | URL | Type |",
         "| :--- | :--- | :--- | :--- |",
     ])
@@ -1232,11 +1276,11 @@ async def get_project_source_sheet(project_id: str, db: AsyncSession = Depends(g
 
     md_lines.extend([
         "",
-        "## 3. Verification Audit Summary",
-        f"- **Total Claims**: {readiness.total_claims} ({readiness.confirmed_claims} confirmed, {readiness.unverified_claims} unverified)",
-        f"- **Independent Origins**: {readiness.independent_origins}",
-        f"- **Source Governance**: {readiness.governance_risk.upper()} ({readiness.state_controlled_sources} state-controlled source(s))",
-        f"- **Script Verification**: {'Passed (0 contradicted)' if (readiness.script_support_checked and readiness.status != 'unverified') else 'Pending or needs review'}",
+        "## 3. Summary",
+        f"- **Facts**: {readiness.total_claims} ({readiness.confirmed_claims} confirmed, {readiness.unverified_claims} not checked)",
+        f"- **Separate original reports**: {readiness.independent_origins}",
+        f"- **Use of state-run sources**: {readiness.governance_risk.upper()} ({readiness.state_controlled_sources} source(s))",
+        f"- **Script lines still to check or fix**: {readiness.script_lines_open if readiness.has_script else 'no script yet'}",
     ])
     if readiness.warnings:
         md_lines.append("### Editorial Warnings")
@@ -1307,7 +1351,7 @@ async def export_project_markdown(project_id: str, db: AsyncSession = Depends(ge
     if false_claims or contradicted_statements:
         problems = []
         if false_claims:
-            problems.append(f"{len(false_claims)} claim(s) marked false")
+            problems.append(f"{len(false_claims)} fact(s) marked false")
         if contradicted_statements:
             problems.append(f"{contradicted_statements} contradicted script line(s)")
         raise HTTPException(
@@ -1322,7 +1366,7 @@ async def export_project_markdown(project_id: str, db: AsyncSession = Depends(ge
         "",
     ]
     if unconfirmed:
-        lines.append(f"> **WARNING: {len(unconfirmed)} of {len(claims)} claims are not confirmed.** See the Claim Ledger before recording.")
+        lines.append(f"> **WARNING: {len(unconfirmed)} of {len(claims)} facts are not confirmed.** See Facts to check before recording.")
         lines.append("")
     lines.extend([
         "> *Hooks and acts below are template framings filled with detected actors and chokepoints, not analysis of the coverage.*",
@@ -1372,7 +1416,7 @@ async def export_project_markdown(project_id: str, db: AsyncSession = Depends(ge
                 lines.append(f"- [{cite.get('title')}]({cite.get('url')}) ({cite.get('source_id')})")
 
     if claims:
-        lines.extend(["", "---", "## IV. Claim Ledger"])
+        lines.extend(["", "---", "## IV. Facts to check"])
         for c in claims:
             lines.append(f"- **[{c.status.upper()}]** {c.text}")
             if c.note:
