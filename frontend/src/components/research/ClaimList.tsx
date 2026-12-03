@@ -42,7 +42,7 @@ export const ClaimList: React.FC<{ projectId: string; onChanged: () => void }> =
 
   const shown = (claims || []).filter((c) => !openOnly || c.status === 'unverified' || c.status === 'disputed');
   return (
-    <div className="space-y-4 max-w-4xl">
+    <div className="space-y-4">
       <p className="text-muted max-w-prose">List each fact the script depends on, add evidence, and record your verdict. Unconfirmed claims are flagged in exports.</p>
       <form onSubmit={add} className="flex flex-col sm:flex-row gap-3">
         <input className="field flex-1" aria-label="New claim" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder="For example: Tanker seized in the Strait of Hormuz on 20 Oct" />

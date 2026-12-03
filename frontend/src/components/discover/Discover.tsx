@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { EventCluster, Source } from '../../types';
 import { Alert, Empty, Skeleton } from '../ui';
 import { StoryDetail } from './StoryDetail';
-import { StoryRow } from './StoryRow';
+import { STORY_GRID, StoryRow } from './StoryRow';
 import { NO_FILTERS, StoryFilters, useStories } from './useStories';
 
 interface Props {
@@ -31,7 +31,7 @@ export const Discover: React.FC<Props> = ({ version, sources, onResearch, onNewP
       <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
           <h1>Discover stories</h1>
-          <p className="mt-2 text-muted max-w-prose">Pick a story to research. Those reported by more than one outlet come first.</p>
+          <p className="mt-1 text-sm text-muted max-w-prose">Pick a story to research. Those reported by more than one outlet come first.</p>
         </div>
         <div className="flex flex-wrap gap-3 shrink-0">
           <button className="btn" onClick={onNewProject}>New project</button>
@@ -89,9 +89,14 @@ export const Discover: React.FC<Props> = ({ version, sources, onResearch, onNewP
           </Empty>
         )
       ) : (
-        <ul className="divide-y divide-line border-y border-line">
+        <div className="rounded-lg border border-line bg-surface overflow-hidden">
+        <div aria-hidden className={`hidden px-6 py-2.5 border-b border-line bg-raised text-sm font-medium text-muted ${STORY_GRID}`}>
+          <span>Story</span><span>Coverage</span><span>Severity</span><span>Updated</span><span />
+        </div>
+        <ul className="divide-y divide-line">
           {stories.map((s) => <StoryRow key={s.id} story={s} busy={isCreating} onResearch={() => onResearch(s)} onOpen={() => setOpen(s)} />)}
         </ul>
+        </div>
       )}
       {!loading && hasMore && <button className="btn" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more stories'}</button>}
       {open && <StoryDetail story={open} sources={sources} busy={isCreating} onClose={() => setOpen(null)} onResearch={() => { setOpen(null); onResearch(open); }} />}

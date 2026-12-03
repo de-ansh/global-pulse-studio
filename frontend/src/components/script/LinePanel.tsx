@@ -29,7 +29,7 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
         // Escape must not throw away a draft, or close the panel behind a dialog.
         if (e.key === 'Escape' && !editing && !(e.target as HTMLElement).closest('dialog')) onClose();
       }}
-      className="fixed inset-x-0 bottom-0 z-30 max-h-[50vh] overflow-y-auto p-4 border-t border-edge bg-surface lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:border lg:border-line lg:rounded-lg outline-none"
+      className="fixed inset-x-0 bottom-0 z-30 max-h-[50vh] overflow-y-auto p-4 border-t border-edge bg-surface shadow-xl lg:shadow-none lg:bg-page lg:sticky lg:top-6 lg:self-start lg:max-h-[calc(100vh-3rem)] lg:border lg:border-line lg:rounded-lg outline-none"
     >
       {dialog}
       <div className="flex items-center justify-between gap-3">

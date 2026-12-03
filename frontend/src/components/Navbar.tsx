@@ -1,39 +1,88 @@
 import React from 'react';
+import { Compass, FileText, FlaskConical, Rss } from 'lucide-react';
+import { Project } from '../types';
+import { ProjectPicker } from './ProjectPicker';
 
 // Internal ids are kept stable so existing #/warroom/... links keep working.
 export type ActiveTab = 'radar' | 'warroom' | 'studio' | 'sources';
 
-const TABS: { tab: ActiveTab; label: string }[] = [
-  { tab: 'radar', label: 'Discover' },
-  { tab: 'warroom', label: 'Research' },
-  { tab: 'studio', label: 'Script' },
-  { tab: 'sources', label: 'Feeds' },
-];
+const TABS = {
+  radar: { label: 'Discover', Icon: Compass },
+  sources: { label: 'Feeds', Icon: Rss },
+  warroom: { label: 'Research', Icon: FlaskConical },
+  studio: { label: 'Script', Icon: FileText },
+};
+const MOBILE: ActiveTab[] = ['radar', 'warroom', 'studio', 'sources'];
 
-export const Navbar: React.FC<{ activeTab: ActiveTab; onTabChange: (tab: ActiveTab) => void; email: string | null }> = ({
-  activeTab, onTabChange, email,
-}) => (
-  <header className="sticky top-0 z-40 bg-page border-b border-line">
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-x-8">
-      <span className="font-bold py-3">Global Pulse</span>
-      <nav aria-label="Main" className="order-last sm:order-none w-full sm:w-auto sm:flex-1 flex justify-between sm:justify-start sm:gap-6">
-        {TABS.map(({ tab, label }) => (
-          <button
-            key={tab}
-            onClick={() => onTabChange(tab)}
-            aria-current={activeTab === tab ? 'page' : undefined}
-            className={`min-h-[44px] sm:min-h-[56px] border-b-2 text-sm font-semibold ${activeTab === tab ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {email && (
-        <div className="flex items-center gap-4 text-sm">
-          <span className="hidden lg:inline text-muted">{email}</span>
-          <a href="/api/auth/logout" className="inline-flex items-center min-h-[44px] text-muted hover:text-ink" aria-label={`Sign out ${email}`}>Sign out</a>
-        </div>
-      )}
-    </div>
-  </header>
+interface Props {
+  activeTab: ActiveTab;
+  onTabChange: (tab: ActiveTab) => void;
+  email: string | null;
+  projects: Project[];
+  projectId: string | null;
+  onSelectProject: (id: string) => void;
+}
+
+const SignOut: React.FC<{ email: string }> = ({ email }) => (
+  <a href="/api/auth/logout" aria-label={`Sign out ${email}`} className="inline-flex items-center min-h-[44px] text-sm text-nav-ink hover:text-surface hover:underline">Sign out</a>
 );
+
+/** Sidebar on wide screens; a top bar with the same four destinations below that. */
+export const Navbar: React.FC<Props> = ({ activeTab, onTabChange, email, projects, projectId, onSelectProject }) => {
+  const item = (tab: ActiveTab) => {
+    const { label, Icon } = TABS[tab];
+    const on = activeTab === tab;
+    return (
+      <button
+        key={tab}
+        onClick={() => onTabChange(tab)}
+        aria-current={on ? 'page' : undefined}
+        className={`flex w-full items-center gap-3 min-h-[40px] px-3 rounded-md text-sm font-medium ${on ? 'bg-nav-raised text-surface' : 'text-nav-ink hover:bg-nav-raised hover:text-surface'}`}
+      >
+        <Icon className="w-4 h-4 shrink-0" aria-hidden />
+        {label}
+      </button>
+    );
+  };
+  return (
+    <header className="on-nav bg-nav text-surface sticky top-0 z-40 lg:h-screen lg:w-60 lg:shrink-0">
+      <div className="hidden lg:flex flex-col h-full p-3 overflow-y-auto">
+        <p className="px-3 py-3 font-semibold">Global Pulse Studio</p>
+        <nav aria-label="Main" className="mt-2 space-y-6">
+          <div className="space-y-1">{item('radar')}{item('sources')}</div>
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-sm text-nav-ink">Project</p>
+            {projects.length > 0 && (
+              <div className="px-1 pb-2"><ProjectPicker projects={projects} value={projectId} onSelect={onSelectProject} dark /></div>
+            )}
+            {item('warroom')}{item('studio')}
+          </div>
+        </nav>
+        {email && (
+          <div className="mt-auto px-3 pt-4 border-t border-nav-raised">
+            <p className="text-sm break-words">{email}</p>
+            <SignOut email={email} />
+          </div>
+        )}
+      </div>
+      <div className="lg:hidden px-4 sm:px-6">
+        <div className="flex items-center justify-between">
+          <p className="py-2 font-semibold">Global Pulse Studio</p>
+          {email && <SignOut email={email} />}
+        </div>
+        <nav aria-label="Main" className="flex justify-between sm:justify-start sm:gap-8">
+          {MOBILE.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => onTabChange(tab)}
+              aria-current={activeTab === tab ? 'page' : undefined}
+              className={`min-h-[44px] border-b-2 text-sm font-medium ${activeTab === tab ? 'border-surface text-surface' : 'border-transparent text-nav-ink'}`}
+            >
+              {TABS[tab].label}
+            </button>
+          ))}
+        </nav>
+      </div>
+    </header>
+  );
+};

@@ -14,7 +14,7 @@ const TONE = { success: 'ok', error: 'bad', info: 'none' } as const;
 export const Toast: React.FC<{ toasts: ToastMessage[]; onDismiss: (id: string) => void }> = ({ toasts, onDismiss }) => (
   <div className="fixed bottom-4 inset-x-4 sm:left-auto sm:w-96 z-50 space-y-2 pointer-events-none" aria-live="polite">
     {toasts.map((t) => (
-      <div key={t.id} role={t.type === 'error' ? 'alert' : undefined} className="pointer-events-auto flex items-start gap-2 p-3 rounded-lg border border-edge bg-raised">
+      <div key={t.id} role={t.type === 'error' ? 'alert' : undefined} className="pointer-events-auto flex items-start gap-2 p-3 rounded-lg border border-line bg-surface shadow-lg">
         <div className="flex-1 min-w-0 pt-2">
           <Status label={t.title} tone={TONE[t.type]} />
           {t.description && <p className="mt-1 text-sm break-words">{t.description}</p>}

@@ -41,9 +41,9 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
       </div>
 
       <div className={beat ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10 pb-[55vh] lg:pb-0' : ''}>
-        <div className="space-y-8 max-w-prose">
+        <div className="space-y-8 max-w-3xl">
           <div>
-            {content.title !== projectTitle && <h2 className="text-xl">{content.title}</h2>}
+            {content.title !== projectTitle && <h2 className="text-lg">{content.title}</h2>}
             <p className="mt-1 text-muted">{content.logline}</p>
           </div>
           {content.acts.map((act, ai) => (
@@ -58,7 +58,7 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
                   <div key={key} className={`mt-3 pl-4 border-l-2 scroll-mt-32 scroll-mb-[55vh] lg:scroll-mb-4 ${on ? 'border-accent' : 'border-transparent'}`}>
                     <p className="leading-relaxed">{bt.narration}</p>
                     <button id={`line-${key}`} className="min-h-[44px] sm:min-h-[32px] inline-flex flex-wrap items-center gap-x-3 text-left hover:underline underline-offset-4" aria-expanded={on} aria-label={`Evidence for line ${bi + 1} of ${act.title}: ${trust?.label || bt.kind}`} disabled={draft && !on} onClick={() => (on ? !draft && close() : setSelected(key))}>
-                      {trust ? <Status {...trust} /> : <span className="meta capitalize">{bt.kind}</span>}
+                      {trust ? <Status {...trust} plain={trust.tone === 'ok'} /> : <span className="meta capitalize">{bt.kind}</span>}
                       <span className="meta">{sources > 0 && plural(sources, 'source')}{shotFor(ai, bi)?.media_asset && `${sources > 0 ? ', ' : ''}has visual`}</span>
                     </button>
                   </div>
