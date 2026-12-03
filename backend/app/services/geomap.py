@@ -92,6 +92,11 @@ def map_places(chokepoints: List[str], actors: List[str]) -> List[Tuple[str, flo
     return list(places.values())
 
 
+def place_names(label: str) -> Tuple[List[str], List[str]]:
+    """The stored chokepoint and actor names behind a map label (agencies collapse onto their country)."""
+    return [label] if label in CHOKEPOINT_COORDS else [], [n for n, place in ACTOR_PLACES.items() if place[0] == label]
+
+
 @functools.lru_cache(maxsize=1)
 def _land_polygons() -> List[List[List[Tuple[float, float]]]]:
     data = json.loads(LAND_PATH.read_text())

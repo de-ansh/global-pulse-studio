@@ -15,7 +15,7 @@ export default {
         ink: '#17212B',
         muted: '#53606D',
         accent: { DEFAULT: '#0B5CAD', strong: '#084785', soft: '#E6F0FA' },
-        nav: { DEFAULT: '#10233B', raised: '#1E3655', ink: '#C9D5E3' },
+        nav: { DEFAULT: '#10233B', raised: '#1E3655', land: '#3A5675', ink: '#C9D5E3' },
         ok: { DEFAULT: '#17663F', soft: '#E3F3EA' },
         warn: { DEFAULT: '#7A4B00', soft: '#FDF1D8' },
         bad: { DEFAULT: '#A5211A', soft: '#FCE8E6' },

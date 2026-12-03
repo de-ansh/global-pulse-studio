@@ -1,9 +1,11 @@
 """Radar router for multi-source intelligence gathering, clustering, and signals."""
 import asyncio
+import json
 import logging
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import String, cast, func, or_, select
+from fastapi.responses import FileResponse
+from sqlalchemy import String, cast, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -23,6 +25,7 @@ from app.schemas.event import (
     EventClusterDetail,
     FactCheckResponse,
 )
+from app.services.geomap import LAND_PATH, map_places, place_names
 from app.services.ingester import IngestionEngine
 from app.services.clusterer import ClusteringEngine
 
@@ -232,62 +235,113 @@ async def scheduled_scans(interval_minutes: float) -> None:
             logger.exception("Scheduled scan failed")
 
 
-@router.get("/clusters", response_model=List[EventClusterResponse])
-async def list_event_clusters(
-    region: Optional[str] = None,
-    severity: Optional[str] = None,
-    min_score: Optional[float] = Query(None, ge=0.0, le=100.0),
-    focus: Optional[str] = None,
-    q: Optional[str] = Query(None, max_length=200),
-    min_outlets: int = Query(1, ge=1, le=20),
-    outlets_first: bool = False,
-    include_archived: bool = False,
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    db: AsyncSession = Depends(get_db),
-):
-    """Retrieve scored event clusters with multi-source triangulation."""
-    outlets = (
+def _outlet_count():
+    return (
         select(func.count(Article.source_id.distinct()))
         .where(Article.cluster_id == EventCluster.id)
         .correlate(EventCluster)
         .scalar_subquery()
     )
+
+
+class ClusterFilters:
+    """Story filters shared by the list and the map, so their numbers always agree."""
+
+    def __init__(
+        self,
+        region: Optional[str] = None,
+        severity: Optional[str] = None,
+        min_score: Optional[float] = Query(None, ge=0.0, le=100.0),
+        focus: Optional[str] = None,
+        q: Optional[str] = Query(None, max_length=200),
+        min_outlets: int = Query(1, ge=1, le=20),
+        include_archived: bool = False,
+    ):
+        self.focus = focus
+        self.conditions = []
+        if min_outlets > 1:
+            self.conditions.append(_outlet_count() >= min_outlets)
+        if q and q.strip():
+            term = q.strip()
+            searched = (
+                EventCluster.headline, EventCluster.summary, EventCluster.region,
+                cast(EventCluster.key_actors, String), cast(EventCluster.chokepoints, String),
+            )
+            self.conditions.append(or_(
+                *(col.icontains(term, autoescape=True) for col in searched),
+                EventCluster.articles.any(Article.source.has(Source.name.icontains(term, autoescape=True))),
+            ))
+        if not include_archived:
+            self.conditions.append(EventCluster.status != "archived")
+        if region:
+            self.conditions.append(EventCluster.region.ilike(f"%{region}%"))
+        if severity:
+            self.conditions.append(EventCluster.severity == severity)
+        if min_score is not None:
+            self.conditions.append(EventCluster.explainer_score >= min_score)
+
+
+WITH_REPORTS = selectinload(EventCluster.articles).selectinload(Article.source)
+
+
+@router.get("/clusters", response_model=List[EventClusterResponse])
+async def list_event_clusters(
+    filters: ClusterFilters = Depends(),
+    place: Optional[str] = Query(None, max_length=100),
+    outlets_first: bool = False,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve scored event clusters with multi-source triangulation. `place` is a label from /map."""
     # id breaks ties, so paging never repeats or skips a story.
     order = [EventCluster.explainer_score.desc(), EventCluster.last_updated.desc(), EventCluster.id]
     if outlets_first:
-        order.insert(0, (outlets >= 2).desc())
-    stmt = select(EventCluster).options(selectinload(EventCluster.articles).selectinload(Article.source)).order_by(*order)
-    if min_outlets > 1:
-        stmt = stmt.where(outlets >= min_outlets)
-    if q and q.strip():
-        term = q.strip()
-        searched = (
-            EventCluster.headline, EventCluster.summary, EventCluster.region,
-            cast(EventCluster.key_actors, String), cast(EventCluster.chokepoints, String),
-        )
-        stmt = stmt.where(or_(
-            *(col.icontains(term, autoescape=True) for col in searched),
-            EventCluster.articles.any(Article.source.has(Source.name.icontains(term, autoescape=True))),
-        ))
+        order.insert(0, (_outlet_count() >= 2).desc())
+    stmt = select(EventCluster).options(WITH_REPORTS).where(*filters.conditions).order_by(*order)
+    if place:
+        # Names are matched with their JSON quotes, so "China" does not match "China (PLA)".
+        stmt = stmt.where(or_(false(), *(
+            cast(col, String).contains(json.dumps(name), autoescape=True)
+            for col, names in zip((EventCluster.chokepoints, EventCluster.key_actors), place_names(place))
+            for name in names
+        )))
 
-    if not include_archived:
-        stmt = stmt.where(EventCluster.status != "archived")
-    if region:
-        stmt = stmt.where(EventCluster.region.ilike(f"%{region}%"))
-    if severity:
-        stmt = stmt.where(EventCluster.severity == severity)
-    if min_score is not None:
-        stmt = stmt.where(EventCluster.explainer_score >= min_score)
-
-    if focus != "india":
+    if filters.focus != "india":
         stmt = stmt.limit(limit).offset(offset)
     result = await db.execute(stmt)
     enriched = [enrich_cluster_triangulation(c) for c in result.scalars().all()]
-    if focus == "india":
+    if filters.focus == "india":
         # India relevance is computed in Python, so page after filtering or pages come back short.
         enriched = [c for c in enriched if c.is_india_relevant][offset : offset + limit]
     return enriched
+
+
+@router.get("/map")
+async def story_map(filters: ClusterFilters = Depends(), db: AsyncSession = Depends(get_db)):
+    """How many stories name each place we can locate, and how many name none.
+
+    shortcut: counts in Python over every matching story; store places per story past ~50k stories.
+    """
+    if filters.focus == "india":
+        found = (await db.execute(select(EventCluster).options(WITH_REPORTS).where(*filters.conditions))).scalars().all()
+        rows = [(c.chokepoints, c.key_actors) for c in found if enrich_cluster_triangulation(c).is_india_relevant]
+    else:
+        rows = (await db.execute(select(EventCluster.chokepoints, EventCluster.key_actors).where(*filters.conditions))).all()
+    places, mapped = {}, 0
+    for chokepoints, actors in rows:
+        found_places = map_places(chokepoints or [], actors or [])
+        mapped += bool(found_places)
+        for label, lat, lon, kind in found_places:
+            entry = places.setdefault(label, {"label": label, "lat": lat, "lon": lon, "kind": kind, "count": 0})
+            entry["count"] += 1
+    return {"total": len(rows), "mapped": mapped, "places": sorted(places.values(), key=lambda p: (-p["count"], p["label"]))}
+
+
+@router.get("/map/land", response_class=FileResponse)
+async def map_land():
+    """World outline (Natural Earth, public domain)."""
+    return FileResponse(LAND_PATH, media_type="application/geo+json", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/india", response_model=List[EventClusterResponse])
