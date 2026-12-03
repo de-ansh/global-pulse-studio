@@ -1,6 +1,26 @@
-import React from 'react';
-import { Radio, RefreshCw, Plus, ChevronDown, Trash2, Settings } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Radio, RefreshCw, Plus, ChevronDown, Trash2, Settings, LogOut } from 'lucide-react';
 import { Project } from '../types';
+import { api } from '../api/client';
+
+// Shown only when Google sign-in is configured on the backend.
+const SignOut: React.FC = () => {
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    api.me().then((me) => setEmail(me.auth ? me.email : null)).catch(() => setEmail(null));
+  }, []);
+  if (!email) return null;
+  return (
+    <a
+      href="/api/auth/logout"
+      className="flex items-center gap-1 p-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition"
+      title={`Signed in as ${email}. Sign out`}
+      aria-label={`Sign out ${email}`}
+    >
+      <LogOut className="w-4 h-4" />
+    </a>
+  );
+};
 
 // Internal ids are kept stable so existing #/warroom/... links keep working; labels follow the 3-step flow.
 export type ActiveTab = 'radar' | 'warroom' | 'studio' | 'sources';
@@ -122,6 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Settings className="w-4 h-4" />
         </button>
+        <SignOut />
       </div>
     </div>
   </header>

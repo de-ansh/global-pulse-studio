@@ -1,0 +1,194 @@
+"""Google sign-in: login redirect, callback checks, session cookie, and the login wall."""
+import base64
+import json
+import time
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+from httpx import AsyncClient
+
+from app import auth
+from app.config import settings
+
+CLIENT_ID = "client-123.apps.googleusercontent.com"
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """Turn sign-in on and fake Google's token endpoint; tests set the id_token claims it returns."""
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "client-secret")
+    monkeypatch.setattr(settings, "SESSION_SECRET", "test-session-secret")
+    monkeypatch.setattr(settings, "AUTH_ALLOWED_EMAILS", ["Editor@Example.com"])
+    fake = {"claims": {}, "requests": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        fake["requests"].append(dict(parse_qs(request.content.decode())))
+        payload = base64.urlsafe_b64encode(json.dumps(fake["claims"]).encode()).rstrip(b"=").decode()
+        return httpx.Response(200, json={"id_token": f"header.{payload}.signature", "access_token": "x"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(auth, "http_client", lambda: real(transport=httpx.MockTransport(handler)))
+    return fake
+
+
+async def _start_login(client: AsyncClient):
+    res = await client.get("/api/auth/login")
+    assert res.status_code == 302
+    query = {k: v[0] for k, v in parse_qs(urlparse(res.headers["location"]).query).items()}
+    return query
+
+
+def _good_claims(expected_nonce: str, **overrides):
+    claims = {
+        "iss": "https://accounts.google.com",
+        "aud": CLIENT_ID,
+        "exp": time.time() + 300,
+        "nonce": expected_nonce,
+        "email": "editor@example.com",
+        "email_verified": True,
+    }
+    return {**claims, **overrides}
+
+
+@pytest.mark.asyncio
+async def test_open_when_sign_in_not_configured(client: AsyncClient):
+    assert (await client.get("/api/projects")).status_code == 200
+    assert (await client.get("/api/auth/me")).json() == {"auth": False, "email": None}
+    assert (await client.get("/api/auth/login")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_wall_blocks_api_but_not_health_or_sign_in(client: AsyncClient, google):
+    assert (await client.get("/api/projects")).status_code == 401
+    assert (await client.get("/api/health")).status_code == 200
+    assert (await client.get("/api/auth/me")).json() == {"auth": True, "email": None}
+    assert "www-authenticate" not in (await client.get("/api/projects")).headers
+
+
+@pytest.mark.asyncio
+async def test_login_redirects_to_google_with_pkce(client: AsyncClient, google):
+    query = await _start_login(client)
+    assert query["client_id"] == CLIENT_ID
+    assert query["code_challenge_method"] == "S256"
+    assert query["scope"] == "openid email"
+    assert query["state"] and query["nonce"] and query["code_challenge"]
+
+
+@pytest.mark.asyncio
+async def test_full_sign_in_then_sign_out(client: AsyncClient, google):
+    query = await _start_login(client)
+    google["claims"] = _good_claims(query["nonce"])
+
+    res = await client.get("/api/auth/callback", params={"code": "auth-code", "state": query["state"]})
+    assert res.status_code == 302 and res.headers["location"] == "/"
+    sent = google["requests"][0]
+    assert sent["code"] == ["auth-code"] and sent["code_verifier"][0]
+
+    assert (await client.get("/api/projects")).status_code == 200
+    assert (await client.get("/api/auth/me")).json() == {"auth": True, "email": "editor@example.com"}
+
+    await client.get("/api/auth/logout")
+    assert (await client.get("/api/projects")).status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [
+    {"aud": "someone-else"},
+    {"iss": "https://evil.example"},
+    {"nonce": "replayed"},
+    {"exp": 1},
+    {"email_verified": False},
+    {"email": "stranger@example.com"},
+])
+async def test_callback_rejects_bad_identity(client: AsyncClient, google, override):
+    query = await _start_login(client)
+    google["claims"] = _good_claims(query["nonce"], **override)
+    res = await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403
+    assert (await client.get("/api/projects")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_callback_rejects_wrong_or_missing_state(client: AsyncClient, google):
+    query = await _start_login(client)
+    google["claims"] = _good_claims(query["nonce"])
+    assert (await client.get("/api/auth/callback", params={"code": "c", "state": "forged"})).status_code == 403
+    assert (await client.get("/api/auth/callback", params={"code": "c", "state": "é"})).status_code == 403
+    client.cookies.clear()
+    assert (await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})).status_code == 403
+    assert google["requests"] == []  # never exchanged a code without a valid state
+
+
+@pytest.mark.asyncio
+async def test_tampered_or_expired_session_is_refused(client: AsyncClient, google):
+    good = auth.sign({"email": "editor@example.com"}, 60)
+    client.cookies.set(auth.SESSION_COOKIE, good)
+    assert (await client.get("/api/projects")).status_code == 200
+
+    body, mac = good.rsplit(".", 1)
+    forged_body = base64.urlsafe_b64encode(json.dumps({"email": "x@y.z", "exp": time.time() + 60}).encode()).rstrip(b"=").decode()
+    client.cookies.set(auth.SESSION_COOKIE, f"{forged_body}.{mac}")
+    assert (await client.get("/api/projects")).status_code == 401
+
+    client.cookies.set(auth.SESSION_COOKIE, auth.sign({"email": "editor@example.com"}, -1))
+    assert (await client.get("/api/projects")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_removing_email_from_allowlist_ends_session(client: AsyncClient, google, monkeypatch):
+    client.cookies.set(auth.SESSION_COOKIE, auth.sign({"email": "editor@example.com"}, 60))
+    assert (await client.get("/api/projects")).status_code == 200
+    monkeypatch.setattr(settings, "AUTH_ALLOWED_EMAILS", ["other@example.com"])
+    assert (await client.get("/api/projects")).status_code == 401
+    assert (await client.get("/api/auth/me")).json()["email"] is None
+
+
+def _token(claims) -> str:
+    return "h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode() + ".s"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    b"<html>", b"[]", b"{}", b'{"id_token": 5}', b'{"id_token": "nodots"}', b'{"id_token": "a.%%%.c"}',
+    json.dumps({"id_token": _token([])}).encode(),
+    json.dumps({"id_token": _token({"exp": None})}).encode(),
+])
+async def test_malformed_google_response_is_403(client: AsyncClient, google, monkeypatch, body):
+    query = await _start_login(client)
+    real = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body))
+    monkeypatch.setattr(auth, "http_client", lambda: real(transport=transport))
+    res = await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403
+    assert auth.SESSION_COOKIE not in res.cookies
+
+
+@pytest.mark.asyncio
+async def test_unreachable_google_is_502(client: AsyncClient, google, monkeypatch):
+    query = await _start_login(client)
+
+    def fail(request):
+        raise httpx.ConnectTimeout("down")
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(auth, "http_client", lambda: real(transport=httpx.MockTransport(fail)))
+    res = await client.get("/api/auth/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 502
+    assert auth.SESSION_COOKIE not in res.cookies
+
+
+def test_old_basic_password_without_google_refuses_to_start(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_PASSWORD", "old-password")
+    with pytest.raises(RuntimeError, match="GPS_AUTH_PASSWORD"):
+        auth.check_config()
+    monkeypatch.setattr(settings, "AUTH_PASSWORD", "")
+    auth.check_config()  # open is fine when nothing asked for protection
+
+
+def test_half_configured_sign_in_refuses_to_start(monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "")
+    with pytest.raises(RuntimeError, match="GPS_GOOGLE_CLIENT_SECRET"):
+        auth.check_config()

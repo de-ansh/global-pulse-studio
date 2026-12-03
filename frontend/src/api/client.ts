@@ -24,6 +24,13 @@ import {
 
 const API_BASE = '/api';
 
+// Every call below goes through this: a 401 means Google sign-in is on and there is no valid session.
+const fetch: typeof window.fetch = async (input, init) => {
+  const res = await window.fetch(input, init);
+  if (res.status === 401) window.location.href = `${API_BASE}/auth/login`;
+  return res;
+};
+
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const errorText = await res.text();
@@ -40,6 +47,10 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export const api = {
+  async me(): Promise<{ auth: boolean; email: string | null }> {
+    return handleResponse(await fetch(`${API_BASE}/auth/me`));
+  },
+
   // Radar & Intelligence
   async scanFeeds(): Promise<ScanSummary> {
     const res = await fetch(`${API_BASE}/radar/scan`, { method: 'POST' });

@@ -1,14 +1,13 @@
 """FastAPI application factory, lifespan lifecycle, and middleware configuration."""
 import asyncio
-import base64
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import auth
 from app.config import settings
 from app.database import init_db
 from app.routers import health_router, radar_router, projects_router
@@ -21,6 +20,7 @@ FRONTEND_DIST = FRONTEND_DIR / "dist"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan handler for database table creation and seed initialization."""
+    auth.check_config()
     await init_db()
     task = asyncio.create_task(scheduled_scans(settings.SCAN_INTERVAL_MINUTES)) if settings.SCAN_INTERVAL_MINUTES > 0 else None
     yield
@@ -36,20 +36,19 @@ app = FastAPI(
 )
 
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):
-    """Require HTTP Basic credentials for everything except the health probe, when a password is set."""
-    if not settings.AUTH_PASSWORD or request.method == "OPTIONS" or request.url.path == "/api/health":
+async def require_login(request: Request, call_next):
+    """With Google sign-in configured, every route needs a session except the health probe, the sign-in
+    routes and the SPA shell (which must load so it can send the browser to sign in)."""
+    path = request.url.path
+    if (
+        not auth.enabled()
+        or request.method == "OPTIONS"
+        or path in ("/", "/api/health")
+        or path.startswith(("/api/auth/", "/assets/"))
+        or auth.session_email(request)
+    ):
         return await call_next(request)
-    scheme, _, encoded = request.headers.get("authorization", "").partition(" ")
-    try:
-        user, _, password = base64.b64decode(encoded).decode().partition(":")
-    except (ValueError, UnicodeDecodeError):
-        user = password = ""
-    ok_user = secrets.compare_digest(user.encode(), settings.AUTH_USERNAME.encode())
-    ok_pass = secrets.compare_digest(password.encode(), settings.AUTH_PASSWORD.encode())
-    if scheme.lower() == "basic" and ok_user and ok_pass:
-        return await call_next(request)
-    return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Global Pulse Studio"'})
+    return JSONResponse(status_code=401, content={"detail": "Sign in required."})
 
 
 # CORS configuration (added after auth so it wraps it and preflights stay unauthenticated)
@@ -63,6 +62,7 @@ app.add_middleware(
 
 # Register routers
 app.include_router(health_router)
+app.include_router(auth.router)
 app.include_router(radar_router)
 app.include_router(projects_router)
 

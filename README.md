@@ -106,11 +106,22 @@ By default feeds are only scanned when you click Scan. To scan in the background
 echo 'GPS_SCAN_INTERVAL_MINUTES=30' >> backend/.env
 ```
 
-### Optional: Password-Protect the App
-The app has no login by default (fine on localhost). Before exposing it on a network, set a password; the browser will prompt for it (username defaults to `admin`, override with `GPS_AUTH_USERNAME`):
+### Optional: Sign in with Google
+The app has no login by default (fine on localhost). Before exposing it on a network, turn on Google sign-in (OAuth 2.0 Authorization Code flow with PKCE, via OpenID Connect). Only the email addresses you list get in.
+
+1. In [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**. Add these authorized redirect URIs:
+   - `http://localhost:5173/api/auth/callback` for the Vite dev server;
+   - `http://localhost:8001/api/auth/callback` if you use the built app served by FastAPI.
+2. Add the settings to `backend/.env`:
 ```bash
-echo 'GPS_AUTH_PASSWORD=choose-a-strong-password' >> backend/.env
+GPS_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GPS_GOOGLE_CLIENT_SECRET=your-client-secret
+GPS_AUTH_ALLOWED_EMAILS=["you@example.com"]
+# The redirect URI you open the app through (must match one registered above)
+GPS_OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/callback
+GPS_SESSION_SECRET=   # python -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
+Restart the backend. If the client ID is set but any of the other values is missing, the backend refuses to start. Sessions last 12 hours (`GPS_SESSION_HOURS`), and the `/api/health` probe stays open. The old `GPS_AUTH_PASSWORD` (HTTP Basic) login has been removed. If it is still set and Google sign-in is not configured, the backend refuses to start, so a deployment that was password-protected never comes back up open. Configure Google sign-in, or delete `GPS_AUTH_PASSWORD` if you really want the app open.
 
 ### 2. Start the Backend API Server
 ```bash
