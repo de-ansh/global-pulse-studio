@@ -101,7 +101,7 @@ async def _project_with_event(client, db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_check_claim_endpoint_stores_suggestion_without_changing_verdict(client, db_session, monkeypatch):
+async def test_check_claim_endpoint_stores_suggestion_without_changing_verdict(as_admin, client, db_session, monkeypatch):
     pid = await _project_with_event(client, db_session, monkeypatch)
     claim = (await client.post(f"/api/projects/{pid}/claims", json={"text": "Traffic through Hormuz fell by a third"})).json()
     seen = {}

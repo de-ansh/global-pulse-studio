@@ -11,6 +11,7 @@ import { Alert, Empty, Skeleton, useConfirm } from './components/ui';
 import { EventCluster, Project, Source, SourceCreate } from './types';
 import { StepId } from './steps';
 import { api } from './api/client';
+import { IsAdmin } from './me';
 
 const TABS: ActiveTab[] = ['radar', 'projects', 'warroom', 'studio', 'sources']; // old #/india links fall back to Discover
 
@@ -201,8 +202,8 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
     }
   };
 
-  const handleNewProject = async (title: string) => {
-    const newProj = await createInitializedProject({ title, target_duration_mins: 18 });
+  const handleNewProject = async (title: string, language: string) => {
+    const newProj = await createInitializedProject({ title, target_duration_mins: 18, language });
     setNewProjectOpen(false);
     await fetchProjects(newProj.id);
     setActiveTab('warroom');
@@ -287,6 +288,17 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
     } catch (err: any) {
       console.error('Failed to update duration:', err);
       addToast('error', 'Length not changed', err.message);
+    }
+  };
+
+  const handleUpdateLanguage = async (language: string) => {
+    if (!activeProject) return;
+    try {
+      await api.updateProject(activeProject.id, { language });
+      keepIfActive(await api.getProject(activeProject.id));
+      addToast('info', 'Language updated', 'Write the script again to use it.');
+    } catch (err: any) {
+      addToast('error', 'Language not changed', err.message);
     }
   };
 
@@ -389,11 +401,12 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
     onSelectProject: setActiveProjectId,
     onNewProject: () => setNewProjectOpen(true),
     onDeleteProject: handleDeleteProject,
-    canDelete: !!activeProject && (me.is_admin || (!!me.email && activeProject.owner_email === me.email)),
+    canDelete: !!activeProject && me.is_admin,
     outletName: (id: string) => sources.find((s) => s.id === id)?.name || id,
   };
 
   return (
+    <IsAdmin.Provider value={me.is_admin}>
     <div className="min-h-screen lg:flex">
       {/* A button, not #main: the hash holds the current view. */}
       <button className="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2" onClick={() => document.getElementById('main')?.focus()}>Skip to content</button>
@@ -423,7 +436,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
             onCreate={handleCreateSource}
             onUpdate={handleUpdateSource}
             onToggle={handleToggleSource}
-            onDelete={handleDeleteSource}
+            onDelete={me.is_admin ? handleDeleteSource : undefined}
           />
         )}
         {(activeTab === 'warroom' || activeTab === 'studio') &&
@@ -472,6 +485,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
               isGeneratingOutline={isGeneratingOutline}
               onSelectAngle={handleSelectAngle}
               onUpdateDuration={handleUpdateDuration}
+              onUpdateLanguage={handleUpdateLanguage}
             />
           ))}
       </main>
@@ -484,6 +498,7 @@ export const App: React.FC<{ me: { email: string | null; is_admin: boolean } }> 
       {confirmDialog}
       <Toast toasts={toasts} onDismiss={removeToast} />
     </div>
+    </IsAdmin.Provider>
   );
 };
 

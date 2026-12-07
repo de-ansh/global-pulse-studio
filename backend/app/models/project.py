@@ -30,6 +30,7 @@ class Project(Base):
     selected_angle: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     cluster_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     owner_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)  # None: created before sign-in
+    language: Mapped[str] = mapped_column(String(8), default="en", server_default="en")  # script, narration and video language: en or hi
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

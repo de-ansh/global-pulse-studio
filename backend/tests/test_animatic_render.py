@@ -1,6 +1,8 @@
 """Tests for Phase 4: Watchable Draft Animatic (Pillow cards, ffmpeg MP4 assembly, API endpoints)."""
 import io
+import math
 import shutil
+import subprocess
 import tempfile
 import wave
 from pathlib import Path
@@ -114,30 +116,64 @@ def test_text_helpers_and_broll_detection():
     assert "*" in render._citation_label({"id": "S2", "found": True, "outlet": "IRNA", "governance_type": "state_controlled"})
 
 
-def test_build_cards_generates_valid_pngs():
-    script = _sample_script()
-    pkg = build_production_package(script)
-
+def test_plan_segments_draws_title_lines_and_sources():
+    pkg = build_production_package(_sample_script())
     with tempfile.TemporaryDirectory(prefix="gps-test-cards-") as tmp:
-        cards = render.build_cards(pkg, Path(tmp))
-        assert len(cards) == 2
-        for card in cards:
-            assert card["path"].exists()
-            assert card["duration_seconds"] > 0
-            with Image.open(card["path"]) as img:
+        segments = render.plan_segments(pkg, Path(tmp))
+        assert [s["kind"] for s in segments] == ["title", "shot", "shot", "end"]
+        assert [s["shot_number"] for s in segments[1:3]] == [1, 3]  # the blocked line is left out
+        for seg in segments:
+            with Image.open(seg["background"]) as img:
                 assert img.size == (1920, 1080)
-                assert img.format == "PNG"
+            for path, _, _ in seg["overlays"]:
+                with Image.open(path) as img:
+                    assert img.mode == "RGBA"
+        # No staged image: the B-roll cue is shown, without zoom. Silent lines keep the word-count length.
+        assert segments[1]["zoom"] is False
+        assert segments[1]["frames"] == math.ceil(pkg["shots"][0]["duration_seconds"] * render.FPS)
 
 
-def test_build_cards_empty_or_blocked_raises():
-    pkg = {
-        "shots": [
-            {"included_in_timeline": False, "duration_seconds": None},
-        ]
-    }
+def test_plan_segments_empty_or_blocked_raises():
+    pkg = {"shots": [{"included_in_timeline": False, "duration_seconds": None}]}
     with pytest.raises(render.NothingToRender):
         with tempfile.TemporaryDirectory() as tmp:
-            render.build_cards(pkg, Path(tmp))
+            render.plan_segments(pkg, Path(tmp))
+
+
+def test_lines_last_as_long_as_their_voice_and_captions_follow_it():
+    pkg = build_production_package(_sample_script())
+    audio = {1: _dummy_wav(3.0), 3: _dummy_wav(1.5)}
+    with tempfile.TemporaryDirectory() as tmp:
+        segments = render.plan_segments(pkg, Path(tmp), beat_audio=audio)
+    shots = segments[1:3]
+    assert [s["frames"] for s in shots] == [math.ceil((3.0 + render.PAUSE_SECONDS) * 30), math.ceil((1.5 + render.PAUSE_SECONDS) * 30)]
+    assert shots[0]["captions"][-1][2] == pytest.approx(3.0)  # captions end with the voice, not the pause
+    track = render.narration_track(segments)
+    total_frames = sum(s["frames"] for s in segments)
+    assert render.wav_seconds(track) == pytest.approx(total_frames / 30, abs=1e-3)  # audio and video stay in step
+    srt = render.subtitles(segments)
+    assert srt.startswith("1\n00:00:04,000 --> ")  # first caption starts after the 4-second title card
+
+
+def test_captions_split_long_lines_at_sentences_and_keep_hindi_stops():
+    long = "First sentence is short. " + " ".join(["word"] * 80) + ". Last one."
+    chunks = render.caption_chunks(long)
+    assert all(c.count("\n") <= 1 for c in chunks) and len(chunks) >= 3
+    assert chunks[0].startswith("First sentence is short.")
+    assert render.caption_chunks("पहला वाक्य। दूसरा वाक्य।") == ["पहला वाक्य। दूसरा वाक्य।"]  # fits in one caption
+    times = render.chunk_times(["aa", "aaaa"], 3.0)
+    assert times == [(0.0, 1.0), (1.0, 3.0)]
+
+
+def test_hindi_is_refused_without_text_layout():
+    script = _sample_script()
+    script.content["acts"][0]["beats"][0]["narration"] = "होर्मुज़ जलडमरूमध्य में एक टैंकर रोका गया।"
+    pkg = build_production_package(script)
+    status = dict(render.toolchain_status(), hindi_text=False, available=True, missing=[])
+    with patch.object(render, "toolchain_status", return_value=status):
+        with pytest.raises(render.RenderUnavailable) as exc:
+            render.render_animatic(pkg)
+    assert "FriBiDi" in str(exc.value)
 
 
 def test_render_animatic_silent_offline():
@@ -165,11 +201,25 @@ def test_render_animatic_with_audio_track():
 
     script = _sample_script()
     pkg = build_production_package(script)
-    audio = _dummy_wav(duration_seconds=2.0)
-
-    result = render.render_animatic(pkg, audio_bytes=audio)
+    result = render.render_animatic(pkg, beat_audio={1: _dummy_wav(2.0), 3: _dummy_wav(1.0)})
     assert result["narration_mode"] == "tts"
-    assert len(result["video"]) > 1000
+    assert b"ftyp" in result["video"][:32]
+    expected = (math.ceil(4 * 30) + math.ceil(2.4 * 30) + math.ceil(1.4 * 30) + math.ceil(6 * 30)) / 30
+    assert result["duration_seconds"] == pytest.approx(expected, abs=0.01)
+    with tempfile.NamedTemporaryFile(suffix=".mp4") as f:
+        f.write(result["video"]); f.flush()
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "csv=p=0", f.name], capture_output=True, text=True).stdout.split()
+    assert {"video", "audio", "subtitle"} <= set(probe)
+    assert float(probe[-1]) == pytest.approx(expected, abs=0.1)
+
+
+def test_render_hindi_when_text_layout_is_available():
+    if not shutil.which("ffmpeg") or not render.toolchain_status()["hindi_text"]:
+        pytest.skip("ffmpeg or FriBiDi not available on host")
+    script = _sample_script()
+    script.content["title"] = "होर्मुज़ संकट"
+    script.content["acts"][0]["beats"][0]["narration"] = "होर्मुज़ जलडमरूमध्य में गुरुवार सुबह एक टैंकर रोका गया।"
+    result = render.render_animatic(build_production_package(script), language="hi")
     assert b"ftyp" in result["video"][:32]
 
 
@@ -310,8 +360,11 @@ async def test_animatic_endpoint_with_tts_audio(client: AsyncClient, db_session)
     pid = project["id"]
     fake_wav = _dummy_wav(duration_seconds=2.0)
 
-    with patch("app.services.gemini.request_audio", return_value=fake_wav):
+    with patch("app.services.gemini.request_audio", return_value=fake_wav) as tts:
         res = await client.get(f"/api/projects/{pid}/production-package/animatic?with_audio=true")
         assert res.status_code == 200
         assert res.headers["content-type"].startswith("video/mp4")
         assert len(res.content) > 1000
+        assert tts.call_count == 2  # one call per line that made the timeline
+        assert (await client.get(f"/api/projects/{pid}/production-package/animatic?with_audio=true")).status_code == 200
+        assert tts.call_count == 2  # unchanged lines come from the cache

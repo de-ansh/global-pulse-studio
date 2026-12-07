@@ -246,6 +246,7 @@ export interface Project {
   selected_angle?: string | null;
   cluster_id?: string | null;
   owner_email?: string | null;
+  language?: 'en' | 'hi' | string; // script, narration and video language
   created_at: string;
   updated_at: string;
   dossier?: Dossier | null;
@@ -431,6 +432,7 @@ export interface ProductionToolchainStatus {
   available: boolean;
   ffmpeg?: string | null;
   pillow: boolean;
+  hindi_text?: boolean; // FriBiDi present, so Hindi can be drawn
   missing: string[];
 }
 

@@ -156,7 +156,7 @@ async def test_upload_rejects_unsupported_type(client: AsyncClient, db_session):
 
 
 @pytest.mark.asyncio
-async def test_delete_media_asset(client: AsyncClient, db_session):
+async def test_delete_media_asset(as_admin, client: AsyncClient, db_session):
     script = _sample_script()
     project = await _seed_project(client, db_session, script)
     pid = project["id"]
@@ -221,16 +221,14 @@ def test_card_compositor_with_staged_media_asset():
         }
 
         pkg = production.build_production_package(script, assets=[dummy_asset])
-        cards = render.build_cards(pkg, tmp_dir)
-
-        assert len(cards) == 2
-        card1_path = cards[0]["path"]
-        assert card1_path.exists()
-
-        # Verify composite image dimensions
-        with Image.open(card1_path) as cimg:
+        segments = render.plan_segments(pkg, tmp_dir)
+        line = segments[1]
+        assert line["zoom"] is True  # the staged image is used, with the slow zoom
+        with Image.open(line["background"]) as cimg:
             assert cimg.size == (1920, 1080)
-            assert cimg.format == "PNG"
+            assert cimg.getpixel((960, 540)) == (20, 90, 160)
+        with Image.open(line["overlays"][-1][0]) as layer:
+            assert layer.getpixel((1900, 1070))[3] == 0 and layer.getbbox()[3] > 1040  # credit drawn bottom-right
 
 
 def test_nle_exports_link_staged_media_assets():

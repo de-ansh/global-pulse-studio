@@ -120,7 +120,7 @@ async def test_call_gemini_maps_errors(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_generate_script_endpoint_end_to_end(client: AsyncClient, db_session, monkeypatch):
+async def test_generate_script_endpoint_end_to_end(as_admin, client: AsyncClient, db_session, monkeypatch):
     from app.models.source import Source, Article
     from app.models.event import EventCluster
 

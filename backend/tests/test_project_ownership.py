@@ -1,4 +1,4 @@
-"""Projects are shared, but only the creator or an admin can delete one."""
+"""Work is shared; only admins delete it (a creator may remove a project that never got a script)."""
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
@@ -35,7 +35,7 @@ async def test_teammate_can_edit_but_not_delete(client, sign_in):
     assert (await client.get(url)).status_code == 200
 
     sign_in("editor@example.com")
-    assert (await client.delete(url)).status_code == 204
+    assert (await client.delete(url)).status_code == 204  # creator, no script yet: a failed setup can be rolled back
 
 
 @pytest.mark.asyncio
@@ -63,3 +63,27 @@ def test_existing_projects_survive_the_new_column(tmp_path):
     assert "owner_email" in {c["name"] for c in inspect(engine).get_columns("projects")}
     with engine.connect() as conn:
         assert conn.execute(text("SELECT id, owner_email FROM projects")).all() == [("old", None)]
+
+
+@pytest.mark.asyncio
+async def test_only_admins_delete_scripted_projects_facts_images_and_feeds(client, db_session, sign_in):
+    from app.models.project import Claim, MediaAsset, Script
+    from app.models.source import Source
+
+    sign_in("editor@example.com")
+    pid = (await client.post("/api/projects", json={"title": "Scripted"})).json()["id"]
+    db_session.add_all([
+        Script(id="s1", project_id=pid, model="test"),
+        Claim(id="c1", project_id=pid, text="A fact"),
+        MediaAsset(id="m1", project_id=pid, shot_number=1, filename="x.png", content_type="image/png", file_path="/nonexistent/x.png"),
+        Source(id="feed", name="Feed", feed_url="https://feed.example/rss"),
+    ])
+    await db_session.commit()
+    urls = [f"/api/projects/{pid}/claims/c1", f"/api/projects/{pid}/assets/m1", "/api/radar/sources/feed", f"/api/projects/{pid}"]
+    for url in urls:
+        res = await client.delete(url)
+        assert res.status_code == 403, url
+        assert "admin" in res.json()["detail"]
+    sign_in("boss@example.com")
+    for url in urls:
+        assert (await client.delete(url)).status_code == 204, url

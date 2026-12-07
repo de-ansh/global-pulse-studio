@@ -52,6 +52,8 @@ Verdicts:
 For every verdict except not_addressed, give 1-3 quotes. Each quote must be copied character-for-character from the
 source text (one or two sentences, under 300 characters), with the source's ID. In "explanation", say in one or two
 plain sentences what matches and what doesn't. Return one result per statement, using its statement_id.
+A statement may be in another language (for example Hindi) than its sources: judge its meaning. Quotes still come
+from the source in the source's own language, and the explanation is in English.
 """
 
 

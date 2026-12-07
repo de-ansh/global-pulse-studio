@@ -96,6 +96,12 @@ def is_admin(email: Optional[str]) -> bool:
     return bool(email) and email.lower() in {e.lower() for e in settings.ADMIN_EMAILS}
 
 
+def require_admin(request: Request) -> None:
+    """Deleting shared work (projects, facts, images, feeds) is for admins only."""
+    if not is_admin(session_email(request)):
+        raise HTTPException(status_code=403, detail="Only an admin can delete this. Ask an admin listed in GPS_ADMIN_EMAILS.")
+
+
 def session_email(request: Request) -> Optional[str]:
     if not configured():  # an empty SESSION_SECRET would make cookies forgeable
         return None

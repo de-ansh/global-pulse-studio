@@ -1,7 +1,11 @@
 """Projects router managing video essay workspaces, dossiers, and story outlines."""
+import asyncio
 import copy
 import hashlib
+import logging
 import re
+import shutil
+import tempfile
 import uuid
 from typing import List, Optional
 from datetime import datetime, timezone
@@ -57,6 +61,7 @@ from app.services.narrative import (
     generate_documentary_outline,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
 
@@ -92,6 +97,7 @@ async def create_project(payload: ProjectCreate, request: Request, db: AsyncSess
         selected_angle=payload.selected_angle,
         cluster_id=payload.cluster_id,
         owner_email=auth.session_email(request),
+        language=payload.language,
     )
     db.add(project)
     await db.commit()
@@ -166,6 +172,8 @@ async def update_project(project_id: str, payload: ProjectUpdate, db: AsyncSessi
         project.status = payload.status
     if payload.selected_angle is not None:
         project.selected_angle = payload.selected_angle
+    if payload.language is not None:
+        project.language = payload.language
 
     await db.commit()
     await db.refresh(project)
@@ -174,7 +182,7 @@ async def update_project(project_id: str, payload: ProjectUpdate, db: AsyncSessi
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(project_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Delete a video essay project and all associated dossiers (its creator or an admin only)."""
+    """Delete a project and its research (admins only; a creator may remove a project that never got a script)."""
     stmt = select(Project).where(Project.id == project_id)
     result = await db.execute(stmt)
     project = result.scalar_one_or_none()
@@ -184,15 +192,15 @@ async def delete_project(project_id: str, request: Request, db: AsyncSession = D
             detail=f"Project '{project_id}' not found.",
         )
     email = auth.session_email(request)
-    if not auth.is_admin(email) and (not email or project.owner_email != email):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the project's creator or an admin can delete it.",
-        )
+    # The creator carve-out lets the app roll back a project whose setup failed half-way.
+    unfinished = email and project.owner_email == email and (await db.execute(select(Script.id).where(Script.project_id == project_id))).first() is None
+    if not unfinished:
+        auth.require_admin(request)
     # No ORM relationship to Claim, so remove claims explicitly (SQLite does not enforce FK cascades here).
     await db.execute(delete(Claim).where(Claim.project_id == project_id))
     await db.delete(project)
     await db.commit()
+    shutil.rmtree(UPLOAD_DIR / project_id, ignore_errors=True)  # its images and cached narration
 
 
 async def _get_project_or_404(db: AsyncSession, project_id: str) -> Project:
@@ -303,8 +311,9 @@ async def update_claim(project_id: str, claim_id: str, payload: ClaimUpdate, req
 
 
 @router.delete("/{project_id}/claims/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_claim(project_id: str, claim_id: str, db: AsyncSession = Depends(get_db)):
-    """Remove a claim from the ledger."""
+async def delete_claim(project_id: str, claim_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Remove a claim from the ledger (admins only)."""
+    auth.require_admin(request)
     claim = await _get_claim_or_404(db, project_id, claim_id)
     await db.delete(claim)
     await _touch(db, project_id)
@@ -871,6 +880,7 @@ async def generate_script(project_id: str, db: AsyncSession = Depends(get_db)):
         project.target_duration_mins,
         sources,
         project.script_outline.acts if project.script_outline else [],
+        language=project.language or "en",
     )
     content, model = await scriptwriter.call_gemini(scriptwriter.SYSTEM_INSTRUCTION, prompt)
     stats = scriptwriter.verify_script(content, sources, project.target_duration_mins)
@@ -1543,24 +1553,70 @@ async def download_production_captions(
     )
 
 
+async def _narrate_lines(project: Project, package: dict, voice: Optional[str]) -> dict:
+    """Narration WAV per timeline line, keyed by shot number.
+
+    Each line is cached by its text, voice and model, so remaking the video only pays for lines that changed.
+    shortcut: the cache is never pruned; clear media_uploads/<project>/narration if disk space matters.
+    """
+    shots = render.renderable_shots(package)
+    if not shots:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Nothing to narrate: every line is blocked on a missing source or the script has no lines.",
+        )
+    cache = UPLOAD_DIR / project.id / "narration"
+    cache.mkdir(parents=True, exist_ok=True)
+    model = settings.GEMINI_TTS_MODEL
+    limit = asyncio.Semaphore(3)  # parallel enough to be quick, few enough to stay under rate limits
+
+    async def one(shot: dict):
+        text = render._clean_text(shot.get("narration") or "")
+        if not text:
+            return shot["shot_number"], None
+        path = cache / f"{hashlib.sha256(f'{model}|{voice}|{text}'.encode()).hexdigest()[:32]}.wav"
+        if path.is_file():
+            return shot["shot_number"], path.read_bytes()
+        async with limit:
+            audio = await gemini.request_audio(text, voice=voice)
+        path.write_bytes(audio)
+        return shot["shot_number"], audio
+
+    return {n: audio for n, audio in await asyncio.gather(*(one(s) for s in shots)) if audio}
+
+
+def _render_or_raise(package: dict, beat_audio: Optional[dict], language: str) -> dict:
+    try:
+        return render.render_animatic(package, beat_audio=beat_audio, language=language)
+    except render.NothingToRender as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except render.RenderUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Render toolchain missing: {', '.join(exc.missing)}. {render.INSTALL_HINT}",
+        )
+    except render.RenderFailed as exc:
+        logger.warning("Render failed: %s", exc.log)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="The video could not be assembled. Try again; if it keeps failing, check the server log.")
+
+
 @router.post("/{project_id}/production-package/narration")
 async def synthesize_production_narration(
     project_id: str,
     voice: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Synthesise narration audio (WAV) for the timeline beats via Gemini TTS."""
+    """Narration (WAV) timed exactly like the video: silence under the title and sources cards, a pause after each line."""
     project = await _get_scripted_project_or_404(db, project_id)
-    package = production.build_production_package(
-        project.script, voice=voice or settings.GEMINI_TTS_VOICE or None, assets=project.media_assets
-    )
-    text = production.narration_text(package)
-    if not text:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Nothing to narrate: every beat is blocked on a missing source or the script has no beats.",
-        )
-    audio = await gemini.request_audio(text, voice=voice or settings.GEMINI_TTS_VOICE or None)
+    voice = voice or settings.GEMINI_TTS_VOICE or None
+    package = production.build_production_package(project.script, voice=voice, assets=project.media_assets)
+    beat_audio = await _narrate_lines(project, package, voice)
+    with tempfile.TemporaryDirectory(prefix="gps-narration-") as tmp:
+        try:
+            segments = render.plan_segments(package, Path(tmp), beat_audio=beat_audio, language=project.language or "en")
+        except render.NothingToRender as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+        audio = render.narration_track(segments)
     return Response(
         content=audio,
         media_type="audio/wav",
@@ -1576,7 +1632,7 @@ async def render_production_animatic(
     download: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """Render a watchable 16:9 H.264/AAC MP4 draft animatic from the stored script and staged assets."""
+    """Render the rough cut: title card, one zooming image (or B-roll cue) per line with captions, sources card."""
     project = await _get_scripted_project_or_404(db, project_id)
     toolchain = render.toolchain_status()
     if not toolchain["available"]:
@@ -1584,34 +1640,16 @@ async def render_production_animatic(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Render toolchain missing: {', '.join(toolchain['missing'])}. {render.INSTALL_HINT}",
         )
-
-    package = production.build_production_package(
-        project.script, voice=voice or settings.GEMINI_TTS_VOICE or None, assets=project.media_assets
-    )
-    audio_bytes: Optional[bytes] = None
-    if with_audio:
-        text = production.narration_text(package)
-        if not text:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Nothing to narrate: every beat is blocked on a missing source or the script has no beats.",
-            )
-        audio_bytes = await gemini.request_audio(text, voice=voice or settings.GEMINI_TTS_VOICE or None)
-
-    try:
-        res = render.render_animatic(package, audio_bytes=audio_bytes)
-    except render.NothingToRender as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    except render.RenderUnavailable as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
-    except render.RenderFailed as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
-
+    voice = voice or settings.GEMINI_TTS_VOICE or None
+    package = production.build_production_package(project.script, voice=voice, assets=project.media_assets)
+    beat_audio = await _narrate_lines(project, package, voice) if with_audio else None
+    # ffmpeg runs for minutes on long scripts; keep the event loop free for other requests.
+    res = await asyncio.to_thread(_render_or_raise, package, beat_audio, project.language or "en")
     disposition = "attachment" if download else "inline"
     return Response(
         content=res["video"],
         media_type="video/mp4",
-        headers={"Content-Disposition": f'{disposition}; filename="animatic-{project.working_slug}.mp4"'},
+        headers={"Content-Disposition": f'{disposition}; filename="rough-cut-{project.working_slug}.mp4"'},
     )
 
 
@@ -1807,8 +1845,9 @@ async def get_media_asset_file(project_id: str, asset_id: str, db: AsyncSession 
 
 
 @router.delete("/{project_id}/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_media_asset(project_id: str, asset_id: str, db: AsyncSession = Depends(get_db)):
-    """Delete a staged B-roll asset and remove its file from disk."""
+async def delete_media_asset(project_id: str, asset_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Delete a staged B-roll asset and remove its file from disk (admins only)."""
+    auth.require_admin(request)
     stmt = select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.project_id == project_id)
     asset = (await db.execute(stmt)).scalar_one_or_none()
     if not asset:

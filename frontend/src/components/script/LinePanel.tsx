@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { IsAdmin } from '../../me';
 import { X } from 'lucide-react';
 import { ProductionShot, ScriptBeat, ScriptSource } from '../../types';
 import { lineTrust, VERDICTS } from '../../trust';
@@ -11,6 +12,7 @@ interface Props { act: number; line: number; beat: ScriptBeat; sources: ScriptSo
 
 /** Sticky side panel on wide screens, bottom panel on small ones. */
 export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, state, onDraft, onNext, onClose }) => {
+  const isAdmin = useContext(IsAdmin);
   const byId = Object.fromEntries(sources.map((s) => [s.id, s]));
   const trust = lineTrust(beat);
   const ref = useRef<HTMLElement>(null);
@@ -93,7 +95,7 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
                 />
               </label>
               <button className="btn" disabled={state.busy !== null} onClick={() => state.makeMap(shot.shot_number)}>Make map</button>
-              {shot.media_asset && (
+              {shot.media_asset && isAdmin && (
                 <button className="btn" disabled={state.busy !== null} onClick={() => ask({
                   title: 'Remove this visual?', body: 'The image is deleted for everyone on the team.', action: 'Remove visual',
                   run: () => state.removeVisual(shot.shot_number, shot.media_asset!.id),

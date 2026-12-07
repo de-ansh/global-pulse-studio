@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 ProjectTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
 AngleTitle = Annotated[str, StringConstraints(max_length=1024)]
 DurationMins = Annotated[int, Field(ge=1, le=240)]
+Language = Literal["en", "hi"]  # English or Hindi scripts and videos
 ProjectStatus = Literal["concept", "researching", "scripting", "storyboarding", "ready", "archived"]
 
 
@@ -17,6 +18,7 @@ class ProjectCreate(BaseModel):
     target_duration_mins: DurationMins = 15
     selected_angle: Optional[AngleTitle] = None
     cluster_id: Optional[str] = None
+    language: Language = "en"
 
 
 class ProjectUpdate(BaseModel):
@@ -24,6 +26,7 @@ class ProjectUpdate(BaseModel):
     target_duration_mins: Optional[DurationMins] = None
     status: Optional[ProjectStatus] = None
     selected_angle: Optional[AngleTitle] = None
+    language: Optional[Language] = None
 
 
 ClaimStatus = Literal["unverified", "confirmed", "disputed", "false"]
@@ -156,6 +159,7 @@ class ProjectResponse(BaseModel):
     selected_angle: Optional[str] = None
     cluster_id: Optional[str] = None
     owner_email: Optional[str] = None
+    language: str = "en"
     created_at: datetime
     updated_at: datetime
 

@@ -3,12 +3,13 @@ import asyncio
 import json
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from sqlalchemy import String, cast, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import auth
 from app.database import get_db
 from app.config import settings
 from app.models.source import Source, Article
@@ -184,8 +185,9 @@ async def update_source(source_id: str, payload: SourceUpdate, db: AsyncSession 
 
 
 @router.delete("/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_source(source_id: str, db: AsyncSession = Depends(get_db)):
-    """Remove a source and its ingested articles."""
+async def delete_source(source_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Remove a source and its ingested articles (admins only)."""
+    auth.require_admin(request)
     # Eager-load articles so the ORM cascade can run without async lazy loading.
     src = await db.get(Source, source_id, options=[selectinload(Source.articles)])
     if not src:

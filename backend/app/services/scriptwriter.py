@@ -64,6 +64,14 @@ Hard rules:
 """
 
 
+# Sources stay in English, so numbers are kept in their written form: the line check compares them digit for digit.
+HINDI_RULES = """LANGUAGE: Write "title", "logline" and every "narration" in Hindi (Devanagari script), as natural spoken Hindi
+for a news documentary. Keep "broll" and "open_questions" in English for the editors.
+- Write numbers with the digits 0-9 exactly as the source gives them (keep its unit: "45 million" becomes "45 मिलियन", never "4.5 करोड़").
+- Write names of people, places and organisations in Devanagari; keep acronyms as they are (NATO, IMEC).
+- The sources are in English: translate faithfully, never add or soften facts. Write [NEEDS SOURCE] exactly as shown, in English."""
+
+
 def build_sources(articles: List[Any], claims: List[Any]) -> List[Dict[str, Any]]:
     """Number the project's evidence: cluster articles as S1..Sn (newest first), ledger claims as C1..Cn."""
     sources: List[Dict[str, Any]] = []
@@ -99,10 +107,12 @@ def build_prompt(
     target_minutes: int,
     sources: List[Dict[str, Any]],
     outline_acts: List[Dict[str, Any]],
+    language: str = "en",
 ) -> str:
     """User prompt: the brief, the act structure to follow, and the numbered sources."""
     target_words = target_minutes * WORDS_PER_MINUTE
-    lines = [
+    lines = [HINDI_RULES, ""] if language == "hi" else []
+    lines += [
         f"TOPIC: {topic}",
         f"ANGLE: {angle or 'General explainer'} (a framing lens only; it never overrides the sources)",
         f"LENGTH: about {target_words} words of narration in total (~{target_minutes} minutes at {WORDS_PER_MINUTE} wpm).",

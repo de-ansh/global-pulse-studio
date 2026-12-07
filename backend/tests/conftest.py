@@ -73,3 +73,17 @@ def isolate_from_local_env(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_EMAILS", [])
     monkeypatch.setattr(settings, "OAUTH_REDIRECT_URI", "http://testserver/api/auth/callback")
     monkeypatch.setattr(settings, "SCAN_INTERVAL_MINUTES", 0)
+
+
+@pytest.fixture(autouse=True)
+def isolate_uploads(monkeypatch, tmp_path):
+    """Images and cached narration go to a temporary folder, not backend/media_uploads."""
+    from app.routers import projects
+    monkeypatch.setattr(projects, "UPLOAD_DIR", tmp_path / "media_uploads")
+
+
+@pytest.fixture
+def as_admin(monkeypatch):
+    """The default test user becomes an admin, who alone may delete shared work."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "ADMIN_EMAILS", ["editor@example.com"])

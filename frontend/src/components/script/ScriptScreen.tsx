@@ -16,6 +16,7 @@ interface Props extends ProjectContext {
   isGeneratingOutline: boolean;
   onSelectAngle: (title: string) => void;
   onUpdateDuration: (mins: number) => void;
+  onUpdateLanguage: (language: string) => void;
   exportAsked: boolean;
   onExportShown: () => void;
 }
