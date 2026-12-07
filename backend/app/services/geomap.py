@@ -12,7 +12,16 @@ import math
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from app.services.render import ACCENT, AMBER, HEIGHT, MUTED, TEXT, WIDTH, _font
+from app.services.render import HEIGHT, WIDTH, _font as _video_font
+
+ACCENT = (34, 211, 238)
+AMBER = (251, 191, 36)
+MUTED = (148, 163, 184)
+TEXT = (241, 245, 249)
+
+
+def _font(role: str, size: int):
+    return _video_font(size, bold=role == "bold")
 
 LAND_PATH = Path(__file__).resolve().parent.parent / "data" / "ne_110m_land.geojson"
 CREDIT = "Basemap: Natural Earth (public domain)"

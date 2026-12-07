@@ -7,7 +7,7 @@ from app.models.project import Claim
 
 
 @pytest.mark.asyncio
-async def test_claim_ledger_lifecycle(client: AsyncClient, db_session):
+async def test_claim_ledger_lifecycle(as_admin, client: AsyncClient, db_session):
     proj_id = (await client.post("/api/projects", json={"title": "Hormuz tanker seizure"})).json()["id"]
     base = f"/api/projects/{proj_id}/claims"
 

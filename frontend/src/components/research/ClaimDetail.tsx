@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
+import { IsAdmin } from '../../me';
 import { ClaimCacheMatch, ClaimStatus, ClusterCrossCheckResult, FactCheck, PrimarySourceResults } from '../../types';
 import { api } from '../../api/client';
 import { useFeatures } from '../../features';
@@ -13,6 +14,7 @@ import { Evidence } from './Evidence';
 const SUGGESTED: Partial<Record<string, ClaimStatus>> = { supported: 'confirmed', contradicted: 'false' };
 
 export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, onDelete, onNext }) => {
+  const isAdmin = useContext(IsAdmin);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cache, setCache] = useState<ClaimCacheMatch | null>(null);
@@ -116,10 +118,10 @@ export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, 
         <p className="meta mt-1" role="status">{busy === 'save' ? 'Saving…' : 'Saved when you leave the field'}</p>
       </div>
 
-      <button className="btn btn-danger" disabled={busy !== null} onClick={() => ask({
+      {isAdmin && <button className="btn btn-danger" disabled={busy !== null} onClick={() => ask({
         title: 'Delete this fact?', body: 'Its evidence and notes are deleted for everyone on the team. This cannot be undone.', action: 'Delete fact',
         run: () => run('delete', async () => { await api.deleteClaim(projectId, claim.id); onDelete(); }),
-      })}>Delete fact</button>
+      })}>Delete fact</button>}
     </div>
   );
 };

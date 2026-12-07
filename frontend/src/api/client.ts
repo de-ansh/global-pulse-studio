@@ -159,6 +159,7 @@ export const api = {
     cluster_id?: string;
     target_duration_mins?: number;
     selected_angle?: string;
+    language?: string;
   }): Promise<Project> {
     const res = await fetch(`${API_BASE}/projects`, {
       method: 'POST',
@@ -175,6 +176,7 @@ export const api = {
       target_duration_mins?: number;
       status?: string;
       selected_angle?: string;
+      language?: string;
     }
   ): Promise<Project> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}`, {

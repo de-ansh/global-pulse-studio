@@ -27,7 +27,7 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
     { name: 'Shot list', use: 'Readable document', ext: 'md', suffix: 'shotlist', get: () => api.downloadShotlist(id, 'md') },
     { name: 'Shot list spreadsheet', use: 'For production tracking', ext: 'csv', suffix: 'shotlist', get: () => api.downloadShotlist(id, 'csv') },
     { name: 'Captions', use: 'Subtitle file', ext: 'srt', suffix: 'captions', get: () => api.downloadCaptions(id, 'srt') },
-    { name: 'Narration audio', use: 'AI voice', ext: 'wav', suffix: 'narration', ai: true, get: () => api.synthesizeNarration(id) },
+    { name: 'Narration audio', use: 'AI voice, timed like the rough cut', ext: 'wav', suffix: 'narration', ai: true, get: () => api.synthesizeNarration(id) },
     { name: 'Premiere timeline', use: 'Premiere Pro or Resolve', ext: 'xml', suffix: 'timeline', get: () => api.downloadTimelineExport(id, 'premiere', 30) },
     { name: 'Final Cut timeline', use: 'Final Cut Pro or Resolve', ext: 'fcpxml', suffix: 'timeline', get: () => api.downloadTimelineExport(id, 'fcpxml', 30) },
     { name: 'EDL timeline', use: 'Resolve or Avid', ext: 'edl', suffix: 'timeline', get: () => api.downloadTimelineExport(id, 'edl', 30) },
@@ -82,11 +82,13 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
               {!features.ai && <p className="meta">{AI_DISABLED_HINT}</p>}
               <div className="pt-4 border-t border-line">
                 {tools && !tools.available ? (
-                  <p className="meta">Draft video needs {tools.missing.join(' and ')} on the server.</p>
+                  <p className="meta">The rough cut needs {tools.missing.join(' and ')} on the server.</p>
+                ) : project.language === 'hi' && tools && tools.hindi_text === false ? (
+                  <p className="meta">Hindi rough cuts need the FriBiDi library on the server (for example <code>apt-get install libfribidi0</code>), then a restart.</p>
                 ) : animatic ? (
-                  <Animatic projectId={id} filename={`${slug(pkg.title)}-draft.mp4`} hasAi={features.ai} />
+                  <Animatic projectId={id} filename={`${slug(pkg.title) === 'script' ? project.working_slug : slug(pkg.title)}-rough-cut.mp4`} hasAi={features.ai} />
                 ) : (
-                  <button className="btn" onClick={() => setAnimatic(true)}>Preview draft video</button>
+                  <button className="btn" onClick={() => setAnimatic(true)}>Make a rough cut</button>
                 )}
               </div>
             </>

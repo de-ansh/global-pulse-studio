@@ -3,6 +3,7 @@
 The API key is sent in a header (never the URL) so it can't leak through error messages,
 and every failure becomes an HTTPException with an actionable message.
 """
+import asyncio
 import base64
 import io
 import json
@@ -124,11 +125,16 @@ async def request_audio(text: str, *, voice: Optional[str] = None) -> bytes:
     }
     try:
         async with httpx.AsyncClient(timeout=settings.GEMINI_TIMEOUT_SECONDS) as client:
-            res = await client.post(
-                GEMINI_URL.format(model=model),
-                json=body,
-                headers={"x-goog-api-key": settings.GEMINI_API_KEY},
-            )
+            # Videos narrate line by line, which can hit the per-minute limit: wait and retry a few times.
+            for wait in (5, 15, 30, None):
+                res = await client.post(
+                    GEMINI_URL.format(model=model),
+                    json=body,
+                    headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                )
+                if res.status_code != 429 or wait is None:
+                    break
+                await asyncio.sleep(wait)
     except httpx.HTTPError as exc:
         logger.warning("Gemini TTS request failed: %s", type(exc).__name__)
         raise bad_gateway("Could not reach Gemini for narration audio. Check your connection and try again.")

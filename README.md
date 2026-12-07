@@ -38,7 +38,7 @@ Global Pulse Studio transforms noisy international reporting into structured doc
    - Turns the verified script into a per-beat **shot list** (Markdown brief and CSV spreadsheet) with citations and B-roll cues.
    - Derives a **timeline, runtime estimate, and SRT/VTT captions** from narration word counts; blocked `[NEEDS SOURCE]` beats are listed as warnings and never get timings or captions.
    - Optionally synthesises **narration audio (WAV)** with Gemini TTS, using the same key as scriptwriting.
-   - Assembles a **1080p H.264/AAC draft animatic (MP4)** from dark-slate storyboard cards rendered deterministically with Pillow and multiplexed with ffmpeg (silent or with TTS narration). Includes an in-studio interactive video preview modal with scrubbing and instant download.
+   - Makes a **1080p rough cut (MP4)**: a title card, one segment per line with its staged image slowly zooming (or the B-roll cue when none is staged), timed captions, and a sources card. With AI narration each line is voiced separately and cached, so the cards follow the voice and remaking the video only voices changed lines. The MP4 also carries the captions as a subtitle track.
 
 6. **Professional NLE Timeline Export**:
    - Exports frame-accurate edit sequences directly into **Apple Final Cut Pro (FCPXML 1.9)**, **Adobe Premiere Pro (FCP 7 XML / xmeml)**, and **DaVinci Resolve / Avid (CMX 3600 EDL)**.
@@ -117,13 +117,13 @@ Every page and API route needs a signed-in user. Only the email addresses you li
 GPS_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GPS_GOOGLE_CLIENT_SECRET=your-client-secret
 GPS_AUTH_ALLOWED_EMAILS=["you@example.com"]
-# Optional: admins can delete any project; they must also be in the list above
+# Optional: admins, the only people who can delete projects, facts, images and feeds; they must also be in the list above
 GPS_ADMIN_EMAILS=["you@example.com"]
 # The redirect URI you open the app through (must match one registered above)
 GPS_OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/callback
 GPS_SESSION_SECRET=   # python -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
-Everyone signed in can see and edit every project and manage feeds. Only a project's creator or an admin can delete it; projects from before sign-in have no creator, so only an admin can.
+Everyone signed in can see and edit every project and manage feeds. Only admins can delete projects, facts, images and feeds (the app may also remove a project its creator just made if setting it up failed).
 
 Restart the backend. If any setting other than `GPS_ADMIN_EMAILS` is missing, the login page says sign-in is not configured and the backend log names what is missing. Sessions last 12 hours (`GPS_SESSION_HOURS`). On a server, set `GPS_OAUTH_REDIRECT_URI` to `https://<your-domain>/api/auth/callback`.
 
@@ -145,6 +145,12 @@ npm run dev
 - **Interactive Swagger API Docs**: [http://localhost:8001/docs](http://localhost:8001/docs)
 
 ---
+
+## Hindi videos
+
+Each project has a script and video language, English or Hindi, chosen when it is created or under Script > Angle, length and outline. Hindi projects get Hindi narration, captions and video text; research and sources stay in their original language, and line checks compare the Hindi lines with those sources. Numbers stay in digits so they can still be checked.
+
+The rough cut needs `ffmpeg`. It draws text with the bundled Noto Sans Devanagari font (`backend/app/data/fonts`, SIL Open Font License), and Hindi also needs the FriBiDi library: `apt-get install libfribidi0` on Debian/Ubuntu, or `brew install fribidi` and start the backend with `DYLD_LIBRARY_PATH=/opt/homebrew/lib` on macOS. Without it, Hindi rough cuts are refused instead of being drawn wrongly.
 
 ## Running the Automated Test Suite
 

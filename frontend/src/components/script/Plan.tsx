@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { NarrativeAngleOption, Project } from '../../types';
 import { api } from '../../api/client';
 import { Alert, Empty } from '../ui';
+import { LANGUAGES } from '../../languages';
 
-interface Props { project: Project; onRefreshOutline: () => void; isGeneratingOutline: boolean; onSelectAngle: (title: string) => void; onUpdateDuration: (mins: number) => void; }
+interface Props { project: Project; onRefreshOutline: () => void; isGeneratingOutline: boolean; onSelectAngle: (title: string) => void; onUpdateDuration: (mins: number) => void; onUpdateLanguage: (language: string) => void; }
 
-export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingOutline, onSelectAngle, onUpdateDuration }) => {
+export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingOutline, onSelectAngle, onUpdateDuration, onUpdateLanguage }) => {
   const [angles, setAngles] = useState<NarrativeAngleOption[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -46,6 +47,14 @@ export const Plan: React.FC<Props> = ({ project, onRefreshOutline, isGeneratingO
           {lengths.map((m) => <option key={m} value={m}>{m} minutes</option>)}
         </select>
         <p className="meta mt-1">Changing this regenerates the outline.</p>
+      </div>
+
+      <div>
+        <label className="label" htmlFor="script-language">Script and video language</label>
+        <select id="script-language" className="field w-auto" value={project.language || 'en'} onChange={(e) => onUpdateLanguage(e.target.value)}>
+          {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
+        <p className="meta mt-1">Used the next time the script is written: narration, captions and the video follow it. Sources stay in their original language.</p>
       </div>
 
       {!outline ? (

@@ -11,7 +11,7 @@ interface Props {
   onCreate: (s: SourceCreate) => Promise<void>;
   onUpdate: (id: string, s: SourceCreate) => Promise<void>;
   onToggle: (s: Source) => void;
-  onDelete: (s: Source) => void;
+  onDelete?: (s: Source) => void; // admins only
 }
 
 const GOVERNANCE: Record<string, string> = {
@@ -63,7 +63,7 @@ export const Feeds: React.FC<Props> = (p) => {
                     items={[
                       { label: 'Edit', onSelect: () => setDialog(s) },
                       { label: s.is_active ? 'Pause' : 'Resume', onSelect: () => p.onToggle(s) },
-                      { label: 'Delete', danger: true, onSelect: () => p.onDelete(s) },
+                      ...(p.onDelete ? [{ label: 'Delete', danger: true, onSelect: () => p.onDelete!(s) }] : []),
                     ]}
                   />
                 </div>

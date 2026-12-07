@@ -137,7 +137,7 @@ async def test_india_desk_endpoint(client: AsyncClient, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_toggle_and_delete_source(client: AsyncClient):
+async def test_toggle_and_delete_source(as_admin, client: AsyncClient):
     """Verify a source can be paused and then removed."""
     await client.post("/api/radar/sources/seed")
 
@@ -204,7 +204,7 @@ async def test_scan_rejected_while_another_runs(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_delete_source_updates_or_removes_clusters(client: AsyncClient, db_session):
+async def test_delete_source_updates_or_removes_clusters(as_admin, client: AsyncClient, db_session):
     from datetime import datetime, timezone
     from sqlalchemy import text
     from app.models.source import Source, Article
