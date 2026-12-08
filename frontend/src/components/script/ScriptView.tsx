@@ -10,11 +10,11 @@ import { ScriptState } from './useScript';
 
 const SUMMARY: [string, Tone][] = [['Supported', 'ok'], ['Weak', 'warn'], ['Needs source', 'bad'], ['Contradicted', 'bad'], ['Not checked', 'none']];
 
-interface Props { script: NarrationScript; project: Project; state: ScriptState; canAct: boolean; }
+interface Props { script: NarrationScript; project: Project; state: ScriptState; canAct: boolean; onRewrite: () => void; }
 
 const languageName = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
 
-export const ScriptView: React.FC<Props> = ({ script, project, state, canAct }) => {
+export const ScriptView: React.FC<Props> = ({ script, project, state, canAct, onRewrite }) => {
   const [line, setLine] = useUrlState('line', '');
   const selected = line || null;
   const setSelected = (next: string | null | ((from: string | null) => string | null)) =>
@@ -55,7 +55,10 @@ export const ScriptView: React.FC<Props> = ({ script, project, state, canAct }) 
         </p>
         <Help items={MEANINGS} />
         {written !== (project.language || 'en') && (
-          <Alert tone="warn">This script is in {languageName(written)}, but the project is set to {languageName(project.language || 'en')}. Rewrite the script (menu above) to get {languageName(project.language || 'en')}.</Alert>
+          <Alert tone="warn">
+            <p>This script is in {languageName(written)}, but the project is set to {languageName(project.language || 'en')}.</p>
+            <button className="btn mt-2" disabled={!canAct || draft} onClick={onRewrite}>Rewrite in {languageName(project.language || 'en')}</button>
+          </Alert>
         )}
         {short && (
           <Alert tone="warn">
