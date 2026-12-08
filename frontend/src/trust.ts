@@ -1,6 +1,9 @@
 import type { NarrationScript, ScriptBeat, SupportVerdictType } from './types';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'none';
+
+/** The writer's marker for a sentence it had no source for (scriptwriter.NEEDS_SOURCE). */
+export const NEEDS_SOURCE = '[NEEDS SOURCE]';
 export interface Trust { label: string; tone: Tone; }
 
 /** One vocabulary for "does a source back this?", used on claims and script lines alike. */

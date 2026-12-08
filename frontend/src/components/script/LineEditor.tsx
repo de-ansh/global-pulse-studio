@@ -3,13 +3,13 @@ import { ScriptBeat, ScriptLine, ScriptSource } from '../../types';
 import { Alert } from '../ui';
 import { ScriptState } from './useScript';
 
-interface Props { act: number; line: number; beat: ScriptBeat; sources: ScriptSource[]; state: ScriptState; onDone: () => void; }
+interface Props { act: number; line: number; beat: ScriptBeat; sources: ScriptSource[]; state: ScriptState; onDone: () => void; suggested?: string; }
 
 const asLine = (b: ScriptBeat): ScriptLine => ({ kind: b.kind, narration: b.narration, citations: b.citations || [] });
 
-export const LineEditor: React.FC<Props> = ({ act, line, beat, sources, state, onDone }) => {
+export const LineEditor: React.FC<Props> = ({ act, line, beat, sources, state, onDone, suggested }) => {
   const [original, setOriginal] = useState(() => asLine(beat)); // what this edit is based on
-  const [draft, setDraft] = useState(original);
+  const [draft, setDraft] = useState(() => (suggested ? { ...original, narration: suggested } : original));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const known = new Set(sources.map((s) => s.id));

@@ -271,7 +271,7 @@ export interface NarrativeAngleOption {
 }
 
 export interface ScriptSource {
-  id: string; // S# for articles, C# for Claim Ledger entries
+  id: string; // S# for the story's articles, W# for reports added by hand, C# for Claim Ledger entries
   kind: 'article' | 'claim';
   title?: string;
   outlet?: string;
@@ -279,6 +279,11 @@ export interface ScriptSource {
   published_at?: string;
   text?: string;
   status?: ClaimStatus;
+}
+
+/** A source the script writer is given, without its text. */
+export interface Report extends ScriptSource {
+  words: number;
 }
 
 export interface ScriptLine {
@@ -302,6 +307,7 @@ export interface NarrationScript {
     logline: string;
     acts: { title: string; timecode: string; beats: ScriptBeat[] }[];
     open_questions: string[];
+    language?: string; // the project's language when the script was written; missing on older scripts (English)
   };
   sources: ScriptSource[];
   stats: {

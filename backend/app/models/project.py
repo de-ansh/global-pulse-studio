@@ -31,6 +31,8 @@ class Project(Base):
     cluster_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     owner_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)  # None: created before sign-in
     language: Mapped[str] = mapped_column(String(8), default="en", server_default="en")  # script, narration and video language: en or hi
+    # Reports added by hand on top of the event's own: [{url, title, outlet, published_at, text, added_by}]
+    extra_sources: Mapped[Optional[list]] = mapped_column(JSON, default=list, nullable=True)  # None on rows from before the column
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

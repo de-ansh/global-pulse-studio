@@ -159,6 +159,7 @@ async def test_generate_script_endpoint_end_to_end(as_admin, client: AsyncClient
     assert res.status_code == 200
     body = res.json()
     assert "[S1] Wire" in captured["prompt"]
+    assert body["content"]["language"] == "en"  # saved so the page can warn if the project's language changes
     assert body["stats"]["fact_beats_verified"] == 1 and body["stats"]["beats_flagged"] == 1
     assert body["content"]["acts"][0]["beats"][1]["issues"] == ["Cites sources that don't exist: S7", "Factual beat with no valid citation"]
 

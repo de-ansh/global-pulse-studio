@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { NarrationScript } from '../../types';
+import { NarrationScript, Project } from '../../types';
+import { LANGUAGES } from '../../languages';
 import { countTrust, lineTrust, MEANINGS, nextLine, Tone } from '../../trust';
 import { useUrlState } from '../../useUrlState';
-import { day, Ext, Help, plural, Status } from '../ui';
+import { Alert, day, Help, plural, Status } from '../ui';
 import { LinePanel } from './LinePanel';
+import { Reports } from './Reports';
 import { ScriptState } from './useScript';
 
 const SUMMARY: [string, Tone][] = [['Supported', 'ok'], ['Weak', 'warn'], ['Needs source', 'bad'], ['Contradicted', 'bad'], ['Not checked', 'none']];
 
-interface Props { script: NarrationScript; projectTitle: string; state: ScriptState; onCheck: () => void; canCheck: boolean; }
+interface Props { script: NarrationScript; project: Project; state: ScriptState; canAct: boolean; }
 
-export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onCheck, canCheck }) => {
+const languageName = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
+
+export const ScriptView: React.FC<Props> = ({ script, project, state, canAct }) => {
   const [line, setLine] = useUrlState('line', '');
   const selected = line || null;
   const setSelected = (next: string | null | ((from: string | null) => string | null)) =>
@@ -18,6 +22,9 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
   const [draft, setDraft] = useState(false); // an open edit: switching lines would discard it
   const { content, stats } = script;
   const counts = countTrust(script);
+  const anyChecked = content.acts.some((act) => act.beats.some((bt) => bt.support));
+  const short = stats.word_count < 0.8 * stats.target_words;
+  const written = content.language || 'en';
   const [a, b] = (selected || '').split('-').map(Number);
   const beat = selected ? content.acts[a]?.beats[b] : undefined;
   const shotFor = (ai: number, bi: number) => state.pkg?.shots.find((s) => s.act_index === ai + 1 && s.beat_index === bi + 1);
@@ -40,19 +47,28 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
               <Status label={`${counts[l]} ${l.toLowerCase()}`} tone={tone} /> Show
             </button>
           ))}
-          {counts['Not checked'] > 0 && <button className="btn" disabled={!canCheck} onClick={onCheck}>Check lines with AI</button>}
+          {counts['Not checked'] > 0 && <button className="btn" disabled={!canAct} onClick={() => state.check(anyChecked)}>{anyChecked ? 'Check unchecked lines' : 'Check lines with AI'}</button>}
         </div>
         <p className="meta max-w-prose">
           About {stats.word_count} words
           (target {stats.target_words}), written by {script.model} on {day(script.created_at)}.
         </p>
         <Help items={MEANINGS} />
+        {written !== (project.language || 'en') && (
+          <Alert tone="warn">This script is in {languageName(written)}, but the project is set to {languageName(project.language || 'en')}. Rewrite the script (menu above) to get {languageName(project.language || 'en')}.</Alert>
+        )}
+        {short && (
+          <Alert tone="warn">
+            <p>The script is about {stats.word_count} of {stats.target_words} words. Add reports below, then make it longer. Existing lines and their checks are kept.</p>
+            <button className="btn mt-2" disabled={!canAct || draft} onClick={state.extend}>Make it longer</button>
+          </Alert>
+        )}
       </div>
 
       <div className={beat ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10 pb-[55vh] lg:pb-0' : ''}>
         <div className="space-y-8 max-w-3xl">
           <div>
-            {content.title !== projectTitle && <h2 className="text-lg">{content.title}</h2>}
+            {content.title !== project.title && <h2 className="text-lg">{content.title}</h2>}
             <p className="mt-1 text-muted">{content.logline}</p>
           </div>
           {content.acts.map((act, ai) => (
@@ -81,16 +97,7 @@ export const ScriptView: React.FC<Props> = ({ script, projectTitle, state, onChe
               <ul className="mt-2 list-disc pl-5 space-y-1">{content.open_questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
             </section>
           )}
-          <details>
-            <summary className="min-h-[44px] text-sm font-semibold">Sources given to the writer ({script.sources.length})</summary>
-            <ul className="divide-y divide-line">
-              {script.sources.map((s) => (
-                <li key={s.id} className="py-2 text-sm">
-                  {s.kind === 'article' ? <><Ext href={s.url}>{s.title}</Ext> <span className="text-muted">{s.outlet}, {s.published_at}</span></> : <>Your fact ({s.status}): {s.text}</>}
-                </li>
-              ))}
-            </ul>
-          </details>
+          <Reports projectId={project.id} topic={project.title} onAdded={state.reload} />
         </div>
         {beat && <LinePanel key={`${script.id}-${selected}`} act={a} line={b} beat={beat} sources={script.sources} shot={shotFor(a, b)} state={state} onDraft={setDraft} onNext={nextLine(script, selected) ? () => setSelected((from) => nextLine(script, from)) : undefined} onClose={close} />}
       </div>

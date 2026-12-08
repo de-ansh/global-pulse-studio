@@ -7,6 +7,7 @@ import { useReadiness } from '../ProjectSteps';
 import { Alert, Empty, Skeleton, Tabs, useConfirm, Working } from '../ui';
 import { ExportDialog } from './ExportDialog';
 import { Plan } from './Plan';
+import { Reports } from './Reports';
 import { ScriptView } from './ScriptView';
 import { useScript } from './useScript';
 
@@ -23,7 +24,7 @@ interface Props extends ProjectContext {
 
 const TABS = [{ id: 'script', label: 'Script' }, { id: 'plan', label: 'Angle, length and outline' }];
 
-const SLOW: Record<string, string> = { write: 'Writing the script.', check: 'Checking every line.', extract: 'Finding the facts in your script.' };
+const SLOW: Record<string, string> = { write: 'Writing the script.', check: 'Checking lines.', extract: 'Finding the facts in your script.', extend: 'Making the script longer.', report: 'Reading the page and citing it.' };
 
 export const ScriptScreen: React.FC<Props> = (p) => {
   const { project } = p;
@@ -49,7 +50,8 @@ export const ScriptScreen: React.FC<Props> = (p) => {
   });
   const menu = state.script
     ? [
-        { label: 'Check lines with AI', onSelect: state.check, disabled: working || !features.ai },
+        { label: 'Check every line again', onSelect: () => state.check(), disabled: working || !features.ai },
+        { label: 'Make it longer', onSelect: state.extend, disabled: working || !features.ai },
         { label: 'Add facts to check list', onSelect: state.extractClaims, disabled: working || !features.ai },
         { label: 'Rewrite script', onSelect: rewrite, disabled: working || !features.ai },
       ]
@@ -71,12 +73,15 @@ export const ScriptScreen: React.FC<Props> = (p) => {
         ) : state.loading ? (
           <Skeleton label="Loading script" />
         ) : state.script ? (
-          <ScriptView script={state.script} projectTitle={project.title} state={state} onCheck={state.check} canCheck={features.ai && !working} />
+          <ScriptView script={state.script} project={project} state={state} canAct={features.ai && !working} />
         ) : !state.error && (
-          <Empty title="No script yet">
-            <p>The script is written only from this story’s reports and your list of facts. Every factual line must cite one.</p>
-            <button className="btn btn-primary" disabled={working || !features.ai} onClick={state.write}>{writing ? 'Writing…' : 'Write script'}</button>
-          </Empty>
+          <div className="space-y-8">
+            <Empty title="No script yet">
+              <p>The script is written only from this story’s reports and your list of facts. Every factual line must cite one.</p>
+              <button className="btn btn-primary" disabled={working || !features.ai} onClick={state.write}>{writing ? 'Writing…' : 'Write script'}</button>
+            </Empty>
+            <Reports projectId={project.id} topic={project.title} />
+          </div>
         )}
       </Tabs>
       {exporting && <ExportDialog project={project} script={state.script} pkg={state.pkg} onClose={() => setExporting(false)} />}

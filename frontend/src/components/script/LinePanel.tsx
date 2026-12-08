@@ -1,9 +1,12 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { IsAdmin } from '../../me';
 import { X } from 'lucide-react';
-import { ProductionShot, ScriptBeat, ScriptSource } from '../../types';
+import { PrimarySourceResults, ProductionShot, ScriptBeat, ScriptSource } from '../../types';
+import { api } from '../../api/client';
+import { useFeatures } from '../../features';
+import { PrimarySources } from '../research/ClaimFindings';
 import { lineTrust, VERDICTS } from '../../trust';
-import { day, Ext, Status, useConfirm } from '../ui';
+import { Alert, day, Ext, Status, useConfirm } from '../ui';
 import { Verdict } from '../Verdict';
 import { LineEditor } from './LineEditor';
 import { ScriptState } from './useScript';
@@ -18,6 +21,20 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
   const ref = useRef<HTMLElement>(null);
   const { ask, dialog } = useConfirm();
   const [editing, setEditing] = useState(false);
+  const features = useFeatures();
+  const [found, setFound] = useState<PrimarySourceResults | null>(null);
+  const [fix, setFix] = useState<{ narration: string | null; reason: string } | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
+  const runAi = async (name: string, action: () => Promise<void>) => {
+    setAsking(name);
+    setAskError(null);
+    try { await action(); } catch (e: any) { setAskError(e.message); } finally { setAsking(null); }
+  };
+  const idle = state.busy === null && asking === null;
+  // Weak or missing support on a fact: these lines can be helped by a better source or a more careful wording.
+  const needsHelp = beat.kind === 'fact' && trust !== null && trust.tone !== 'ok' && trust.label !== 'Not checked';
+  const canFix = !!beat.support && beat.support.verdict !== 'supported' && beat.citations?.length > 0;
   const uploading = shot && state.busy === `shot-${shot.shot_number}`;
   useEffect(() => { onDraft(editing); return () => onDraft(false); }, [editing]);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
@@ -39,13 +56,38 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
         <button className="btn-icon" disabled={editing} onClick={onClose} aria-label="Close evidence"><X className="w-5 h-5" /></button>
       </div>
       {editing ? (
-        <LineEditor act={act} line={line} beat={beat} sources={sources} state={state} onDone={() => { setEditing(false); ref.current?.focus(); }} />
+        <>
+        {fix?.narration && <p className="meta mb-3">AI suggestion: {fix.reason} Check it against the source before saving.</p>}
+        <LineEditor act={act} line={line} beat={beat} sources={sources} state={state} suggested={fix?.narration ?? undefined} onDone={() => { setEditing(false); setFix(null); ref.current?.focus(); }} />
+        </>
       ) : (
       <div className="space-y-5">
         <div className="flex flex-wrap gap-3">
           <button className="btn" disabled={state.busy !== null} onClick={() => setEditing(true)}>Edit line</button>
           {onNext && <button className="btn" onClick={onNext}>Next line to fix</button>}
+          {needsHelp && (
+            <button className="btn" disabled={!idle || !features.ai} onClick={() => runAi('find', async () => setFound(await api.findReports(state.projectId, beat.narration)))}>
+              {asking === 'find' ? 'Searching…' : 'Find a source'}
+            </button>
+          )}
+          {canFix && (
+            <button className="btn" disabled={!idle || !features.ai} onClick={() => runAi('fix', async () => {
+              const s = await api.suggestLineFix(state.projectId, act, line);
+              setFix(s);
+              if (s.narration) setEditing(true);
+            })}>
+              {asking === 'fix' ? 'Thinking…' : 'Suggest a fix'}
+            </button>
+          )}
         </div>
+        {askError && <Alert>{askError}</Alert>}
+        {fix && !fix.narration && <Alert tone="warn">{fix.reason} Find a better source, change it to analysis, or remove the claim.</Alert>}
+        {found && (
+          <PrimarySources
+            found={found} attached={[]} busy={!idle} add={['Add and cite', 'Added']}
+            onAdd={(url) => { state.addAndCite(act, line, beat, url); setFound(null); }}
+          />
+        )}
         <div className="space-y-2 text-sm">
           {trust ? (trust !== (beat.support && VERDICTS[beat.support.verdict]) && <Status {...trust} />) : <p className="text-muted">{beat.kind === 'analysis' ? 'Analysis: say it as a viewpoint.' : 'Transition: no source needed.'}</p>}
           {beat.issues?.map((x, i) => <p key={i} className="text-warn">{x}</p>)}
