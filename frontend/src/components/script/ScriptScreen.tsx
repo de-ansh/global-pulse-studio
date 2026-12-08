@@ -8,6 +8,7 @@ import { Alert, Empty, Skeleton, Tabs, useConfirm, Working } from '../ui';
 import { ExportDialog } from './ExportDialog';
 import { Plan } from './Plan';
 import { Reports } from './Reports';
+import { LANGUAGES } from '../../languages';
 import { ScriptView } from './ScriptView';
 import { useScript } from './useScript';
 
@@ -42,10 +43,10 @@ export const ScriptScreen: React.FC<Props> = (p) => {
   const working = state.busy !== null;
   const writing = state.busy === 'write';
 
-  const rewrite = () => ask({
-    title: 'Rewrite the script?',
+  const rewrite = (language?: string) => ask({
+    title: language ? `Rewrite the script in ${language}?` : 'Rewrite the script?',
     body: 'This replaces the current script and its checks for everyone on the team. Export it first if you want to keep it.',
-    action: 'Rewrite script',
+    action: language ? `Rewrite in ${language}` : 'Rewrite script',
     run: state.write,
   });
   const menu = state.script
@@ -53,7 +54,7 @@ export const ScriptScreen: React.FC<Props> = (p) => {
         { label: 'Check every line again', onSelect: () => state.check(), disabled: working || !features.ai },
         { label: 'Make it longer', onSelect: state.extend, disabled: working || !features.ai },
         { label: 'Add facts to check list', onSelect: state.extractClaims, disabled: working || !features.ai },
-        { label: 'Rewrite script', onSelect: rewrite, disabled: working || !features.ai },
+        { label: 'Rewrite script', onSelect: () => rewrite(), disabled: working || !features.ai },
       ]
     : [];
 
@@ -73,7 +74,7 @@ export const ScriptScreen: React.FC<Props> = (p) => {
         ) : state.loading ? (
           <Skeleton label="Loading script" />
         ) : state.script ? (
-          <ScriptView script={state.script} project={project} state={state} canAct={features.ai && !working} />
+          <ScriptView script={state.script} project={project} state={state} canAct={features.ai && !working} onRewrite={() => rewrite(LANGUAGES.find((l) => l.id === project.language)?.label)} />
         ) : !state.error && (
           <div className="space-y-8">
             <Empty title="No script yet">
