@@ -23,6 +23,7 @@ import {
   ClaimCacheMatch,
   MediaVerificationResult,
   MediaAsset,
+  Report,
 } from '../types';
 import { ApiError, errorMessage } from '../errors';
 
@@ -284,9 +285,43 @@ export const api = {
     return handleResponse<Claim[]>(res);
   },
 
-  async checkScript(projectId: string): Promise<NarrationScript> {
-    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/check`, { method: 'POST' });
+  async checkScript(projectId: string, onlyUnchecked = false): Promise<NarrationScript> {
+    const q = onlyUnchecked ? '?only_unchecked=true' : '';
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/check${q}`, { method: 'POST' });
     return handleResponse<NarrationScript>(res);
+  },
+
+  async extendScript(projectId: string): Promise<NarrationScript> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/extend`, { method: 'POST' });
+    return handleResponse<NarrationScript>(res);
+  },
+
+  async suggestLineFix(projectId: string, act: number, line: number): Promise<{ narration: string | null; reason: string }> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/lines/${act}/${line}/suggest`, { method: 'POST' });
+    return handleResponse(res);
+  },
+
+  async getReports(projectId: string): Promise<Report[]> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/sources`);
+    return handleResponse<Report[]>(res);
+  },
+
+  async findReports(projectId: string, text = ''): Promise<PrimarySourceResults> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/sources/find`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    return handleResponse<PrimarySourceResults>(res);
+  },
+
+  async addReport(projectId: string, url: string, title = ''): Promise<Report> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/sources`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, title }),
+    });
+    return handleResponse<Report>(res);
   },
 
   async suggestPrimarySources(projectId: string, claimId: string): Promise<PrimarySourceResults> {

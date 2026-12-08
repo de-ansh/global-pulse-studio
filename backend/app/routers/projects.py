@@ -10,6 +10,7 @@ import uuid
 from typing import List, Optional
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
 from sqlalchemy import select, delete, func, update
@@ -36,6 +37,8 @@ from app.schemas.project import (
     DossierResponse,
     ScriptOutlineResponse,
     ScriptLineUpdate,
+    ReportAdd,
+    ReportFind,
     ScriptResponse,
     NarrativeAngleOption,
     ProjectReadinessResponse,
@@ -444,8 +447,8 @@ async def extract_claims_from_script(project_id: str, db: AsyncSession = Depends
     return created
 
 
-async def _cluster_articles(db: AsyncSession, cluster_id: Optional[str]) -> List[Article]:
-    """The linked event's articles (with sources loaded), full text fetched; empty when there's no event."""
+async def _cluster_articles(db: AsyncSession, cluster_id: Optional[str], fetch: bool = True) -> List[Article]:
+    """The linked event's articles (with sources loaded), full text fetched unless fetch=False; empty when there's no event."""
     if not cluster_id:
         return []
     stmt = (
@@ -456,7 +459,8 @@ async def _cluster_articles(db: AsyncSession, cluster_id: Optional[str]) -> List
     cluster = (await db.execute(stmt)).scalar_one_or_none()
     if not cluster:
         return []
-    await ensure_full_text(cluster.articles)
+    if fetch:
+        await ensure_full_text(cluster.articles)
     return cluster.articles
 
 
@@ -870,10 +874,10 @@ async def generate_script(project_id: str, db: AsyncSession = Depends(get_db)):
     if not articles and not claims:
         raise HTTPException(
             status_code=422,
-            detail="Nothing to cite yet. Start the project from a Radar event or add claims to the Claim Ledger first.",
+            detail="Nothing to cite yet. Start the project from a story, add reports, or add facts to check first.",
         )
 
-    sources = scriptwriter.build_sources(articles, claims)
+    sources = scriptwriter.build_sources(articles, claims, project.extra_sources or [])
     prompt = scriptwriter.build_prompt(
         project.title,
         project.selected_angle,
@@ -883,6 +887,7 @@ async def generate_script(project_id: str, db: AsyncSession = Depends(get_db)):
         language=project.language or "en",
     )
     content, model = await scriptwriter.call_gemini(scriptwriter.SYSTEM_INSTRUCTION, prompt)
+    content["language"] = project.language or "en"  # lets the page warn when the project's language changes later
     stats = scriptwriter.verify_script(content, sources, project.target_duration_mins)
 
     if project.script:
@@ -954,16 +959,23 @@ async def edit_script_line(project_id: str, act: int, line: int, payload: Script
 
 
 @router.post("/{project_id}/script/check", response_model=ScriptResponse)
-async def check_script(project_id: str, db: AsyncSession = Depends(get_db)):
-    """AI citation check: for each factual line, does the cited source actually say it? (one Gemini call)"""
+async def check_script(project_id: str, only_unchecked: bool = False, db: AsyncSession = Depends(get_db)):
+    """AI citation check: for each factual line, does the cited source actually say it? (one Gemini call)
+
+    only_unchecked: judge only lines without a verdict (new or edited ones) and keep the others' verdicts.
+    """
     script = (await db.execute(select(Script).where(Script.project_id == project_id))).scalar_one_or_none()
     if not script:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
     content = copy.deepcopy(script.content)  # new object so the JSON column change is persisted
     known = {s["id"] for s in script.sources}
     statements, beats = [], {}
+    kept = {}
     for ai, act in enumerate(content.get("acts", [])):
         for bi, beat in enumerate(act.get("beats", [])):
+            if only_unchecked and beat.get("support"):
+                kept[f"L{ai + 1}.{bi + 1}"] = beat
+                continue
             beat.pop("support", None)
             cites = [c for c in beat.get("citations") or [] if c in known]
             if beat.get("kind") == "fact" and cites:
@@ -971,7 +983,8 @@ async def check_script(project_id: str, db: AsyncSession = Depends(get_db)):
                 statements.append({"id": sid, "text": beat["narration"].replace(scriptwriter.NEEDS_SOURCE, "").strip(), "source_ids": cites})
                 beats[sid] = beat
     if not statements:
-        raise HTTPException(status_code=422, detail="No cited factual lines to check.")
+        detail = "Every cited fact already has a check." if kept else "No cited factual lines to check."
+        raise HTTPException(status_code=422, detail=detail)
 
     checked = await verifier.check_statements(statements, script.sources)
     for sid, beat in beats.items():
@@ -995,16 +1008,129 @@ async def check_script(project_id: str, db: AsyncSession = Depends(get_db)):
     current = copy.deepcopy(script.content)
     for ai, act in enumerate(current.get("acts", [])):
         for bi, beat in enumerate(act.get("beats", [])):
-            judged = beats.get(f"L{ai + 1}.{bi + 1}")
+            judged = beats.get(f"L{ai + 1}.{bi + 1}") or kept.get(f"L{ai + 1}.{bi + 1}")
             same = judged is not None and all(beat.get(k) == judged.get(k) for k in ("kind", "narration", "citations"))
             beat.pop("support", None)
-            if same:
+            if same and judged.get("support"):
                 beat["support"] = judged["support"]
     script.content = current
     script.stats = {**(script.stats or {}), "support": scriptwriter.support_summary(current)}
     await _commit_script(db)
     await db.refresh(script)
     return script
+
+
+def _report_summary(source: dict) -> dict:
+    """A writer source without its text, for listing."""
+    return {**{k: v for k, v in source.items() if k != "text"}, "words": len((source.get("text") or "").split())}
+
+
+@router.get("/{project_id}/sources")
+async def list_reports(project_id: str, db: AsyncSession = Depends(get_db)):
+    """What the script writer will be given (the event's reports, facts to check, reports added by hand), without the texts.
+
+    Word counts reflect what is stored now; full texts are fetched only when the script is written.
+    """
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    articles = await _cluster_articles(db, project.cluster_id, fetch=False)
+    claims = list((await db.execute(select(Claim).where(Claim.project_id == project_id).order_by(Claim.created_at))).scalars().all())
+    return [_report_summary(s) for s in scriptwriter.build_sources(articles, claims, project.extra_sources or [])]
+
+
+@router.post("/{project_id}/sources/find")
+async def find_reports(project_id: str, payload: ReportFind, db: AsyncSession = Depends(get_db)):
+    """Search the web (Gemini + Google Search) for reporting on a script line, or on the project's topic. Nothing is saved."""
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    return await sourcefinder.find_primary_sources(payload.text.replace(scriptwriter.NEEDS_SOURCE, "").strip() or project.title)
+
+
+@router.post("/{project_id}/sources", status_code=status.HTTP_201_CREATED)
+async def add_report(project_id: str, payload: ReportAdd, request: Request, db: AsyncSession = Depends(get_db)):
+    """Read a web page and add it as a report the script can cite (W1, W2, ...). Also added to the current script, if any."""
+    stmt = select(Project).options(selectinload(Project.script)).where(Project.id == project_id)
+    project = (await db.execute(stmt)).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    url = str(payload.url)
+    extra = list(project.extra_sources or [])
+    if any(e["url"] == url for e in extra) or (project.script and any(s.get("url") == url for s in project.script.sources)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This page is already one of the reports.")
+    try:
+        async with web_client() as client:
+            text = await fetch_page_text(client, url)
+    except Exception as exc:
+        logger.info("Could not read %s: %s", url, exc)
+        raise HTTPException(
+            status_code=422,
+            detail="Couldn't read that page. It may be behind a paywall or need a browser to load. Try another link.",
+        )
+    host = (urlparse(url).hostname or url).removeprefix("www.")
+    report = {
+        "url": url, "title": payload.title or host, "outlet": host, "published_at": "",
+        "text": text[: scriptwriter.MAX_SOURCE_CHARS], "added_by": auth.session_email(request),
+    }
+    project.extra_sources = [*extra, report]
+    source = scriptwriter.extra_source(len(extra) + 1, report)
+    if project.script:
+        # The script keeps the list it was written from; the new report gets the next free W number there.
+        source = scriptwriter.extra_source(scriptwriter.next_extra_id(project.script.sources), report)
+        project.script.sources = [*project.script.sources, source]
+    await _touch(db, project_id)
+    await _commit_script(db)
+    return _report_summary(source)
+
+
+@router.post("/{project_id}/script/extend", response_model=ScriptResponse)
+async def extend_script(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Make the script longer with source material it doesn't use yet (one Gemini call). Existing lines are kept as they are."""
+    row = (
+        await db.execute(
+            select(Script, Project.target_duration_mins, Project.language).join(Project, Project.id == Script.project_id).where(Script.project_id == project_id)
+        )
+    ).one_or_none()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
+    script, minutes, language = row
+    content = copy.deepcopy(script.content)
+    prompt = scriptwriter.build_extend_prompt(content, script.sources, minutes * scriptwriter.WORDS_PER_MINUTE, content.get("language") or language or "en")
+    data, _ = await gemini.generate_json(
+        scriptwriter.EXTEND_INSTRUCTION, prompt, scriptwriter.EXTEND_SCHEMA, temperature=0.4, cut_off_hint="Try again; the answer was cut off."
+    )
+    if not scriptwriter.apply_additions(content, data.get("additions") or []):
+        raise HTTPException(status_code=422, detail="Your reports have nothing new to add. Add more reports first.")
+    stats = scriptwriter.verify_script(content, script.sources, minutes)
+    support = scriptwriter.support_summary(content)
+    script.content, script.stats = content, {**stats, "support": support} if support else stats
+    await _touch(db, project_id)
+    await _commit_script(db)  # 409 if someone edited the script during the call
+    await db.refresh(script)
+    return script
+
+
+@router.post("/{project_id}/script/lines/{act}/{line}/suggest")
+async def suggest_line_fix(project_id: str, act: int, line: int, db: AsyncSession = Depends(get_db)):
+    """Suggest a wording of one line that its cited sources support (one Gemini call). Nothing is saved."""
+    script = (await db.execute(select(Script).where(Script.project_id == project_id))).scalar_one_or_none()
+    if not script:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
+    acts = script.content.get("acts", [])
+    beats = acts[act].get("beats", []) if 0 <= act < len(acts) else []
+    if not 0 <= line < len(beats):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That line no longer exists. Reload the script.")
+    beat = beats[line]
+    cites = set(beat.get("citations") or [])
+    sources = [s for s in script.sources if s["id"] in cites]
+    if not sources:
+        raise HTTPException(status_code=422, detail="This line cites no source. Find a source for it first.")
+    data, _ = await gemini.generate_json(
+        scriptwriter.SUGGEST_INSTRUCTION, scriptwriter.build_suggest_prompt(beat, sources), scriptwriter.SUGGEST_SCHEMA, temperature=0.2
+    )
+    narration = (data.get("narration") or "").strip() or None
+    return {"narration": narration, "reason": (data.get("reason") or "").strip()}
 
 
 @router.get("/{project_id}/readiness", response_model=ProjectReadinessResponse)

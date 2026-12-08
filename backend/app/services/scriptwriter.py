@@ -72,8 +72,9 @@ for a news documentary. Keep "broll" and "open_questions" in English for the edi
 - The sources are in English: translate faithfully, never add or soften facts. Write [NEEDS SOURCE] exactly as shown, in English."""
 
 
-def build_sources(articles: List[Any], claims: List[Any]) -> List[Dict[str, Any]]:
-    """Number the project's evidence: cluster articles as S1..Sn (newest first), ledger claims as C1..Cn."""
+def build_sources(articles: List[Any], claims: List[Any], extra: List[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """Number the project's evidence: cluster articles as S1..Sn (newest first), ledger claims as C1..Cn,
+    reports added by hand as W1..Wn."""
     sources: List[Dict[str, Any]] = []
     for i, art in enumerate(sorted(articles, key=lambda a: a.published_at, reverse=True)[:MAX_ARTICLE_SOURCES], 1):
         full = (art.entities or {}).get("fulltext") == "ok"
@@ -98,7 +99,22 @@ def build_sources(articles: List[Any], claims: List[Any]) -> List[Dict[str, Any]
             "note": claim.note or "",
             "evidence": [e.get("url") for e in (claim.evidence or [])],
         })
+    sources += [extra_source(i, e) for i, e in enumerate(extra or [], 1)]
     return sources
+
+
+def extra_source(n: int, report: Dict[str, Any]) -> Dict[str, Any]:
+    """A report added by hand, numbered W<n>, in the same shape as an event article."""
+    return {
+        "id": f"W{n}", "kind": "article", "title": report.get("title") or report["url"], "outlet": report.get("outlet") or "",
+        "governance_type": None, "url": report["url"], "published_at": report.get("published_at") or "",
+        "text": (report.get("text") or "")[:MAX_SOURCE_CHARS], "full_text": True,
+    }
+
+
+def next_extra_id(sources: List[Dict[str, Any]]) -> int:
+    """The number the next W source gets in an existing script's source list."""
+    return 1 + max((int(s["id"][1:]) for s in sources if s["id"].startswith("W") and s["id"][1:].isdigit()), default=0)
 
 
 def build_prompt(
@@ -118,11 +134,14 @@ def build_prompt(
         f"LENGTH: about {target_words} words of narration in total (~{target_minutes} minutes at {WORDS_PER_MINUTE} wpm).",
         "",
     ]
+    # One total is not enough: the model stops well short of it, so each act gets its own share.
+    per_act = target_words // (len(outline_acts) or 5)
     if outline_acts:
-        lines.append("ACT STRUCTURE (keep these titles and timecodes):")
+        lines.append(f"ACT STRUCTURE (keep these titles and timecodes; about {per_act} words of narration per act):")
         lines += [f"- {a.get('title')} ({a.get('timecode')}): {a.get('narrative_focus', '')}" for a in outline_acts]
     else:
-        lines.append("ACT STRUCTURE: five acts (hook, context, escalation, stakes, open ending) with timecodes.")
+        lines.append(f"ACT STRUCTURE: five acts (hook, context, escalation, stakes, open ending) with timecodes, about {per_act} words of narration each.")
+    lines.append("Use the whole length: go through every source and cover each relevant detail before writing analysis.")
     lines += ["", "SOURCES:"]
     for s in sources:
         if s["kind"] == "article":
@@ -198,6 +217,95 @@ def open_lines(content: Dict[str, Any]) -> int:
             unsupported = beat.get("kind") == "fact" and not (beat.get("citations") and verdict == "supported")
             count += bool(beat.get("issues") or verdict == "contradicted" or unsupported)
     return count
+
+
+BEAT_SCHEMA = SCRIPT_SCHEMA["properties"]["acts"]["items"]["properties"]["beats"]
+
+EXTEND_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "additions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {"act": {"type": "INTEGER"}, "after": {"type": "INTEGER"}, "beats": BEAT_SCHEMA},
+                "required": ["act", "after", "beats"],
+            },
+        },
+    },
+    "required": ["additions"],
+}
+
+EXTEND_INSTRUCTION = SYSTEM_INSTRUCTION + """
+You are now making an existing script longer. You get the script with every line numbered A<act>.L<line>, and the SOURCES.
+Add new lines that bring in source material the script does not use yet. Never repeat or rephrase an existing line;
+never change existing lines. For each addition give the act number, the line it goes after (0 = start of the act),
+and the new lines in order. If the sources have nothing left to add, return an empty list."""
+
+
+def build_extend_prompt(content: Dict[str, Any], sources: List[Dict[str, Any]], target_words: int, language: str = "en") -> str:
+    words = sum(len((b.get("narration") or "").split()) for a in content.get("acts", []) for b in a.get("beats", []))
+    lines = [HINDI_RULES, ""] if language == "hi" else []
+    lines += [f"LENGTH: the script has about {words} words; the target is {target_words}. Add up to {max(target_words - words, 0)} words.", "", "SCRIPT:"]
+    for ai, act in enumerate(content.get("acts", []), 1):
+        lines.append(f"Act {ai}: {act.get('title')}")
+        for bi, beat in enumerate(act.get("beats", []), 1):
+            cites = ",".join(beat.get("citations") or [])
+            lines.append(f"  A{ai}.L{bi} [{beat.get('kind')}{'; ' + cites if cites else ''}] {beat.get('narration')}")
+    lines += ["", "SOURCES:"]
+    for s in sources:
+        if s["kind"] == "article":
+            lines.append(f"[{s['id']}] {s.get('outlet')}, {s.get('published_at') or 'undated'}: {s.get('title')}\n    {s.get('text') or ''}")
+        else:
+            lines.append(f"[{s['id']}] CLAIM, status={s.get('status')}: {s.get('text')}")
+    return "\n".join(lines)
+
+
+def apply_additions(content: Dict[str, Any], additions: List[Dict[str, Any]]) -> int:
+    """Insert new lines after the given (1-based) line of each act; existing lines are never touched.
+
+    Positions refer to the script the model saw, so additions are applied from the end backwards.
+    Returns how many lines were added; additions for acts that don't exist are dropped.
+    """
+    acts = content.get("acts", [])
+    added = 0
+    for add in sorted(additions, key=lambda a: (a.get("act", 0), a.get("after", 0)), reverse=True):
+        ai = int(add.get("act") or 0) - 1
+        if not 0 <= ai < len(acts):
+            continue
+        beats = acts[ai].setdefault("beats", [])
+        new = [
+            {"kind": b.get("kind") if b.get("kind") in ("fact", "analysis", "transition") else "analysis",
+             "narration": (b.get("narration") or "").strip(), "citations": list(b.get("citations") or []), "broll": b.get("broll") or ""}
+            for b in add.get("beats") or [] if (b.get("narration") or "").strip()
+        ]
+        at = min(max(int(add.get("after") or 0), 0), len(beats))
+        beats[at:at] = new
+        added += len(new)
+    return added
+
+
+SUGGEST_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {"narration": {"type": "STRING", "nullable": True}, "reason": {"type": "STRING"}},
+    "required": ["reason"],
+}
+
+SUGGEST_INSTRUCTION = """You fix one line of a documentary narration script so its cited sources fully support it.
+Rewrite the line using only what the SOURCES say, no stronger than they say it, keeping its language, tone and roughly its length.
+Attribute single-outlet or unconfirmed claims ("according to ..."). Write numbers exactly as the source does.
+If the sources cannot support any version of the line, set "narration" to null.
+In "reason", say in one plain sentence what you changed and why, or why the line can't be supported."""
+
+
+def build_suggest_prompt(beat: Dict[str, Any], sources: List[Dict[str, Any]]) -> str:
+    support = beat.get("support") or {}
+    lines = [f"LINE: {beat.get('narration', '').replace(NEEDS_SOURCE, '').strip()}"]
+    if support:
+        lines.append(f"CHECK RESULT: {support.get('verdict')}. {support.get('explanation') or ''} {support.get('numerical_warning') or ''}".strip())
+    lines += ["", "SOURCES:"]
+    lines += [f"[{s['id']}] {s.get('outlet') or 'Claim ledger'}: {s.get('title') or ''}\n{s.get('text') or ''}" for s in sources]
+    return "\n".join(lines)
 
 
 async def call_gemini(system: str, prompt: str) -> Tuple[Dict[str, Any], str]:

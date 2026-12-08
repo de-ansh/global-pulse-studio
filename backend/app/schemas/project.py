@@ -137,6 +137,17 @@ class ScriptLineUpdate(ScriptLine):
     expected: ScriptLineSeen
 
 
+class ReportFind(BaseModel):
+    """Search text: a script line that needs a source, or empty to search for the project's topic."""
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+class ReportAdd(BaseModel):
+    # HttpUrl: the server fetches this page, and the link is shown as a clickable source.
+    url: HttpUrl
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
 class NarrativeAngleOption(BaseModel):
     angle_type: str  # e.g., 'resource_economic', 'historical_grievance', 'deterrence_game_theory'
     title: str

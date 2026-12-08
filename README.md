@@ -92,6 +92,12 @@ echo 'GPS_GEMINI_API_KEY=your-key' >> backend/.env
 echo 'GPS_GEMINI_MODEL=gemini-2.5-flash' >> backend/.env
 ```
 
+A script can only be as long as its reports allow: two short reports won't fill 12 minutes. To finish a script:
+- **Add reports** under the script (by link, or **Find reports with AI**, which searches Google). Added reports are cited as `W1`, `W2`, ...
+- **Make it longer** adds new lines from material the script doesn't use yet; existing lines and their checks are kept.
+- On a line that needs a source, **Find a source** searches for one and **Add and cite** attaches it. On a weak line, **Suggest a fix** proposes a wording its sources support, for you to review and save.
+- **Check unchecked lines** checks only new and edited lines.
+
 ### Optional: Narration Audio (Gemini TTS)
 The production package can also render narration audio by reusing `GPS_GEMINI_API_KEY`. Defaults are the Gemini TTS preview model and the `Kore` voice; override them if you prefer:
 ```bash

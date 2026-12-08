@@ -3,9 +3,9 @@ import { ClusterCrossCheckResult, PrimarySourceResults } from '../../types';
 import { Trust } from '../../trust';
 import { Ext, plural, Status } from '../ui';
 
-interface PrimaryProps { found: PrimarySourceResults; attached: string[]; busy: boolean; onAdd: (url: string, label: string) => void; }
+interface PrimaryProps { found: PrimarySourceResults; attached: string[]; busy: boolean; onAdd: (url: string, label: string) => void; add?: [string, string]; }
 
-export const PrimarySources: React.FC<PrimaryProps> = ({ found, attached, busy, onAdd }) => (
+export const PrimarySources: React.FC<PrimaryProps> = ({ found, attached, busy, onAdd, add = ['Add as evidence', 'Added as evidence'] }) => (
   <div className="panel space-y-3 text-sm">
     <p className="text-muted">AI summary of a web search. Check it against the sources.</p>
     <p className="whitespace-pre-line">{found.summary}</p>
@@ -18,7 +18,7 @@ export const PrimarySources: React.FC<PrimaryProps> = ({ found, attached, busy, 
             <p><Ext href={s.url}>{s.domain}</Ext> {s.official && <span className="text-muted">Official source</span>}</p>
             {!s.resolved && <p className="text-warn">Temporary link; it may stop working.</p>}
             {s.snippet && <p className="text-muted">{s.snippet}</p>}
-            <button className="btn-text" disabled={added || busy} onClick={() => onAdd(s.url, `${s.official ? 'Official source' : 'Source'}: ${s.domain}`)}>{added ? 'Added as evidence' : 'Add as evidence'}</button>
+            <button className="btn-text" disabled={added || busy} onClick={() => onAdd(s.url, `${s.official ? 'Official source' : 'Source'}: ${s.domain}`)}>{added ? add[1] : add[0]}</button>
           </li>
         );
       })}

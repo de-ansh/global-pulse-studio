@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { NarrationScript, ScriptLine, ProjectProductionPackage } from '../../types';
+import { NarrationScript, ScriptBeat, ScriptLine, ProjectProductionPackage } from '../../types';
+import { NEEDS_SOURCE } from '../../trust';
 import { api } from '../../api/client';
 
 /** Script, its production package, and every action on them, for one project (mount with key={projectId}). */
@@ -52,7 +53,7 @@ export const useScript = (projectId: string) => {
   };
 
   return {
-    script, loading, pkg, busy, error, retry, notice,
+    projectId, script, loading, pkg, busy, error, retry, notice,
     // Rejects on failure, so the editor can keep the text.
     editLine: async (act: number, line: number, next: ScriptLine, expected: ScriptLine) => {
       setBusy('edit');
@@ -68,7 +69,17 @@ export const useScript = (projectId: string) => {
       if (live.current) setScript(s);
     },
     write: () => run('write', async () => { const s = await api.generateScript(projectId); if (live.current) setScript(s); }),
-    check: () => run('check', async () => { const s = await api.checkScript(projectId); if (live.current) setScript(s); }),
+    // onlyUnchecked: judge new and edited lines only, keeping earlier verdicts.
+    check: (onlyUnchecked = false) => run('check', async () => { const s = await api.checkScript(projectId, onlyUnchecked); if (live.current) setScript(s); }),
+    extend: () => run('extend', async () => { const s = await api.extendScript(projectId); if (live.current) setScript(s); }),
+    // Add a web page as a report and cite it on the line, dropping the missing-source marker.
+    addAndCite: (act: number, line: number, beat: ScriptBeat, url: string) => run('report', async () => {
+      const report = await api.addReport(projectId, url);
+      const seen: ScriptLine = { kind: beat.kind, narration: beat.narration, citations: beat.citations || [] };
+      const narration = beat.narration.replace(NEEDS_SOURCE, '').trim();
+      const s = await api.editScriptLine(projectId, act, line, { kind: 'fact', narration, citations: [...seen.citations, report.id] }, seen);
+      if (live.current) setScript(s);
+    }),
     extractClaims: () => run('extract', async () => {
       const added = await api.extractClaims(projectId);
       if (live.current) setNotice(added.length
