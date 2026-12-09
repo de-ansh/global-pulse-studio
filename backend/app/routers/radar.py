@@ -296,8 +296,8 @@ async def list_event_clusters(
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve scored event clusters with multi-source triangulation. `place` is a label from /map."""
-    # id breaks ties, so paging never repeats or skips a story.
-    order = [EventCluster.explainer_score.desc(), EventCluster.last_updated.desc(), EventCluster.id]
+    # Newest first; id breaks ties, so paging never repeats or skips a story.
+    order = [EventCluster.last_updated.desc(), EventCluster.explainer_score.desc(), EventCluster.id]
     if outlets_first:
         order.insert(0, (_outlet_count() >= 2).desc())
     stmt = select(EventCluster).options(WITH_REPORTS).where(*filters.conditions).order_by(*order)
@@ -359,7 +359,7 @@ async def list_india_desk_clusters(
     stmt = (
         select(EventCluster)
         .options(selectinload(EventCluster.articles).selectinload(Article.source))
-        .order_by(EventCluster.explainer_score.desc(), EventCluster.last_updated.desc())
+        .order_by(EventCluster.last_updated.desc(), EventCluster.explainer_score.desc())
     )
 
     if not include_archived:

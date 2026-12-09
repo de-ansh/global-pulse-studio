@@ -233,11 +233,12 @@ async def test_delete_source_updates_or_removes_clusters(as_admin, client: Async
 @pytest.mark.asyncio
 async def test_india_focus_pages_after_filtering(client: AsyncClient, db_session):
     """Non-India clusters ranked higher must not eat the page when focus=india."""
+    from datetime import datetime, timezone
     from app.models.event import EventCluster
     for i in range(3):
-        db_session.add(EventCluster(id=f"g{i}", headline=f"Brazil election {i}", explainer_score=90 - i))
+        db_session.add(EventCluster(id=f"g{i}", headline=f"Brazil election {i}", explainer_score=90 - i, last_updated=datetime(2026, 1, 10 - i, tzinfo=timezone.utc)))
     for i in range(2):
-        db_session.add(EventCluster(id=f"in{i}", headline=f"India border talks {i}", explainer_score=10 - i))
+        db_session.add(EventCluster(id=f"in{i}", headline=f"India border talks {i}", explainer_score=10 - i, last_updated=datetime(2026, 1, 5 - i, tzinfo=timezone.utc)))
     await db_session.commit()
 
     res = await client.get("/api/radar/clusters", params={"focus": "india", "limit": 2})
@@ -291,9 +292,9 @@ async def test_clusters_search_outlet_order_and_paging(client: AsyncClient, db_s
     db_session.add_all([
         Source(id="a", name="Alpha Wire", feed_url="https://a.example/rss"),
         Source(id="b", name="Beta Times", feed_url="https://b.example/rss"),
-        EventCluster(id="solo", headline="Budget 100% agreed", explainer_score=90, key_actors=["NATO"]),
-        EventCluster(id="solo2", headline="Budget 100 agreed", explainer_score=90),
-        EventCluster(id="shared", headline="Port closes", explainer_score=10),
+        EventCluster(id="solo", headline="Budget 100% agreed", explainer_score=90, key_actors=["NATO"], last_updated=datetime(2026, 1, 2, tzinfo=timezone.utc)),
+        EventCluster(id="solo2", headline="Budget 100 agreed", explainer_score=90, last_updated=datetime(2026, 1, 2, tzinfo=timezone.utc)),
+        EventCluster(id="shared", headline="Port closes", explainer_score=10, last_updated=datetime(2026, 1, 1, tzinfo=timezone.utc)),
     ])
     await db_session.flush()
     for i, (cluster, source) in enumerate([("solo", "a"), ("solo", "a"), ("solo2", "a"), ("shared", "a"), ("shared", "b")]):
@@ -308,7 +309,7 @@ async def test_clusters_search_outlet_order_and_paging(client: AsyncClient, db_s
         assert res.status_code == 200
         return [c["id"] for c in res.json()]
 
-    assert (await ids())[-1] == "shared"  # default order stays score-first
+    assert (await ids())[-1] == "shared"  # default order is newest first
     assert (await ids(outlets_first=True))[0] == "shared"
     assert await ids(min_outlets=2) == ["shared"]  # two reports from one outlet do not count
     assert await ids(q="nato") == ["solo"]
@@ -350,3 +351,17 @@ async def test_map_needs_sign_in(client: AsyncClient):
     client.cookies.clear()
     assert (await client.get("/api/radar/map")).status_code == 401
     assert (await client.get("/api/radar/map/land")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_clusters_list_newest_first(client: AsyncClient, db_session):
+    from datetime import datetime, timezone
+    from app.models.event import EventCluster
+    db_session.add_all([
+        EventCluster(id="old_big", headline="Old high score", explainer_score=95, last_updated=datetime(2026, 1, 1, tzinfo=timezone.utc)),
+        EventCluster(id="new_small", headline="New low score", explainer_score=5, last_updated=datetime(2026, 1, 3, tzinfo=timezone.utc)),
+        EventCluster(id="mid", headline="Middle", explainer_score=50, last_updated=datetime(2026, 1, 2, tzinfo=timezone.utc)),
+    ])
+    await db_session.commit()
+    res = await client.get("/api/radar/clusters")
+    assert [c["id"] for c in res.json()] == ["new_small", "mid", "old_big"]
