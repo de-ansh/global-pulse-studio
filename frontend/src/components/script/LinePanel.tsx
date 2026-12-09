@@ -137,6 +137,7 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
                 />
               </label>
               <button className="btn" disabled={state.busy !== null} onClick={() => state.makeMap(shot.shot_number)}>Make map</button>
+              <button className="btn" disabled={state.busy !== null} title="Draws an AI illustration of the suggested visual. It is credited as AI, not real footage." onClick={() => state.makeImage(shot.shot_number)}>Generate image</button>
               {shot.media_asset && isAdmin && (
                 <button className="btn" disabled={state.busy !== null} onClick={() => ask({
                   title: 'Remove this visual?', body: 'The image is deleted for everyone on the team.', action: 'Remove visual',

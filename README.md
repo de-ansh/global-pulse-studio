@@ -49,6 +49,7 @@ Global Pulse Studio transforms noisy international reporting into structured doc
    - Pillow compositor scales and overlays staged B-roll onto 1080p animatic video cards with documentary lower thirds and attribution credits.
    - Automatically links media file paths into FCPXML and Premiere Pro XML timeline exports for instant NLE relinking.
    - One-click **locator map** per beat: a 1080p map of the story's detected chokepoints and countries (alliances are not plotted), drawn offline on a public-domain Natural Earth basemap and staged like any other B-roll.
+   - One-click **scene image** per beat: Gemini (`GPS_GEMINI_IMAGE_MODEL`, default `gemini-2.5-flash-image`) draws an illustration of the line's suggested visual. It is credited on screen as "AI-generated illustration, not real footage", and the prompt asks for no real people, logos or text. Each image is a billed API call.
 
 8. **Plug-and-Play Web Dashboard**:
    - Zero-dependency dark-mode dashboard served directly from the FastAPI application.

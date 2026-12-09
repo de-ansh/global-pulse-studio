@@ -123,42 +123,11 @@ async def request_audio(text: str, *, voice: Optional[str] = None) -> bytes:
             },
         },
     }
-    try:
-        async with httpx.AsyncClient(timeout=settings.GEMINI_TIMEOUT_SECONDS) as client:
-            # Videos narrate line by line, which can hit the per-minute limit: wait and retry a few times.
-            for wait in (5, 15, 30, None):
-                res = await client.post(
-                    GEMINI_URL.format(model=model),
-                    json=body,
-                    headers={"x-goog-api-key": settings.GEMINI_API_KEY},
-                )
-                if res.status_code != 429 or wait is None:
-                    break
-                await asyncio.sleep(wait)
-    except httpx.HTTPError as exc:
-        logger.warning("Gemini TTS request failed: %s", type(exc).__name__)
-        raise bad_gateway("Could not reach Gemini for narration audio. Check your connection and try again.")
-    if res.status_code != 200:
-        try:
-            message = res.json().get("error", {}).get("message", "")
-        except ValueError:
-            message = ""
-        hint = f" Check GPS_GEMINI_TTS_MODEL ('{model}')." if res.status_code == 404 else ""
-        raise bad_gateway(f"Gemini TTS error (HTTP {res.status_code}): {message[:300]}{hint}")
-
-    payload = res.json()
-    block = (payload.get("promptFeedback") or {}).get("blockReason")
-    if block:
-        raise bad_gateway(f"Gemini blocked the narration request ({block}).")
-    candidates = payload.get("candidates") or []
-    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    payload = await _post_with_retry(model, body, "narration audio", "GPS_GEMINI_TTS_MODEL")
     chunks: List[bytes] = []
-    for part in parts:
-        data = (part.get("inlineData") or {}).get("data")
-        if not data:
-            continue
+    for part in _inline_parts(payload, "narration"):
         try:
-            chunks.append(base64.b64decode(data))
+            chunks.append(base64.b64decode(part["data"]))
         except (ValueError, TypeError) as exc:
             raise bad_gateway("Gemini returned malformed narration audio.") from exc
     if not chunks:
@@ -171,3 +140,60 @@ async def request_audio(text: str, *, voice: Optional[str] = None) -> bytes:
         wav.setframerate(24000)
         wav.writeframes(b"".join(chunks))
     return buf.getvalue()
+
+
+async def _post_with_retry(model: str, body: Dict[str, Any], what: str, model_env: str) -> Dict[str, Any]:
+    """POST a generateContent body, waiting and retrying on 429 (per-minute limits). Returns the JSON payload."""
+    try:
+        async with httpx.AsyncClient(timeout=settings.GEMINI_TIMEOUT_SECONDS) as client:
+            for wait in (5, 15, 30, None):
+                res = await client.post(
+                    GEMINI_URL.format(model=model),
+                    json=body,
+                    headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                )
+                if res.status_code != 429 or wait is None:
+                    break
+                await asyncio.sleep(wait)
+    except httpx.HTTPError as exc:
+        logger.warning("Gemini %s request failed: %s", what, type(exc).__name__)
+        raise bad_gateway(f"Could not reach Gemini for {what}. Check your connection and try again.")
+    if res.status_code != 200:
+        try:
+            message = res.json().get("error", {}).get("message", "")
+        except ValueError:
+            message = ""
+        hint = f" Check {model_env} ('{model}')." if res.status_code == 404 else ""
+        raise bad_gateway(f"Gemini {what} error (HTTP {res.status_code}): {message[:300]}{hint}")
+    return res.json()
+
+
+def _inline_parts(payload: Dict[str, Any], what: str) -> List[Dict[str, Any]]:
+    """The inlineData parts of the first candidate; 502 when the request was blocked."""
+    block = (payload.get("promptFeedback") or {}).get("blockReason")
+    if block:
+        raise bad_gateway(f"Gemini blocked the {what} request ({block}).")
+    candidates = payload.get("candidates") or []
+    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    return [p["inlineData"] for p in parts if (p.get("inlineData") or {}).get("data")]
+
+
+async def request_image(prompt: str) -> Tuple[bytes, str]:
+    """Generate one 16:9 image with Gemini. Returns (image bytes, mime type)."""
+    if not settings.GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Image generation is not configured. Set GPS_GEMINI_API_KEY (Google AI Studio key) in backend/.env and restart.",
+        )
+    body: Dict[str, Any] = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "16:9"}},
+    }
+    payload = await _post_with_retry(settings.GEMINI_IMAGE_MODEL, body, "image", "GPS_GEMINI_IMAGE_MODEL")
+    images = _inline_parts(payload, "image")
+    if not images:
+        raise bad_gateway("Gemini returned no image. Try rewording the line's visual description.")
+    try:
+        return base64.b64decode(images[0]["data"]), (images[0].get("mimeType") or "image/png").lower()
+    except (ValueError, TypeError) as exc:
+        raise bad_gateway("Gemini returned a malformed image.") from exc

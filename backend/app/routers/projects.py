@@ -1957,6 +1957,40 @@ async def generate_map_asset(
     )
 
 
+SCENE_IMAGE_CREDIT = "AI-generated illustration, not real footage"
+SCENE_IMAGE_STYLE = (
+    "Editorial illustration for a news documentary, 16:9, muted colours, clearly illustrated rather than "
+    "photographic. Do not show real, identifiable people, logos, flags with text, or any written words. "
+    "Scene: "
+)
+SCENE_IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+
+
+@router.post("/{project_id}/images", response_model=MediaAssetResponse)
+async def generate_scene_image(
+    project_id: str,
+    shot_number: int = Body(..., embed=True, ge=1),
+    db: AsyncSession = Depends(get_db),
+):
+    """Generate an illustration from a line's visual description and stage it on that shot."""
+    project = await _get_scripted_project_or_404(db, project_id)
+    shots = production.build_production_package(project.script)["shots"]
+    shot = next((s for s in shots if s["shot_number"] == shot_number), None)
+    if not shot:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No line {shot_number} in this script.")
+    scene = (shot["broll"] or shot["narration"] or "").strip()
+    if not scene:
+        raise HTTPException(status_code=422, detail="This line has no visual description or narration to draw from.")
+    # Labelled as AI in the credit so it is never passed off as footage of the real event.
+    body, mime = await gemini.request_image(SCENE_IMAGE_STYLE + scene[:1000])
+    if mime not in SCENE_IMAGE_EXT:
+        raise gemini.bad_gateway(f"Gemini returned an unsupported image type ({mime}).")
+    return await _stage_asset(
+        db, project_id, shot_number, body, f"scene_shot{shot_number}.{SCENE_IMAGE_EXT[mime]}", mime,
+        scene[:256], SCENE_IMAGE_CREDIT,
+    )
+
+
 @router.get("/{project_id}/assets/{asset_id}/file")
 async def get_media_asset_file(project_id: str, asset_id: str, db: AsyncSession = Depends(get_db)):
     """Serve the raw media file for an asset."""

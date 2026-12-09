@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # Text-to-speech for narration audio (env: GPS_GEMINI_TTS_MODEL / GPS_GEMINI_TTS_VOICE); needs the same key.
     GEMINI_TTS_MODEL: str = "gemini-2.5-flash-preview-tts"
     GEMINI_TTS_VOICE: str = "Kore"
+    # Scene images for script lines (env: GPS_GEMINI_IMAGE_MODEL); needs the same key.
+    GEMINI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
 
     # Google sign-in (OpenID Connect). Required: the app stays locked until the client ID, secret,
     # SESSION_SECRET and at least one allowed email are set.
