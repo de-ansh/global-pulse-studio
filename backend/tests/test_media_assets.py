@@ -256,3 +256,50 @@ def test_nle_exports_link_staged_media_assets():
     edl = nle_export.export_edl(pkg, fps=30)
     assert "* STAGED ASSET: sat_recon.png" in edl
     assert "* SOURCE CREDIT: Maxar" in edl
+
+
+@pytest.mark.asyncio
+async def test_generate_scene_image_from_broll(client: AsyncClient, db_session, monkeypatch):
+    project = await _seed_project(client, db_session, _sample_script())
+    pid = project["id"]
+    prompts = []
+
+    async def fake_image(prompt):
+        prompts.append(prompt)
+        return _dummy_image_bytes(1344, 768), "image/png"
+
+    monkeypatch.setattr("app.services.gemini.request_image", fake_image)
+    res = await client.post(f"/api/projects/{pid}/images", json={"shot_number": 2})
+    assert res.status_code == 200
+    asset = res.json()
+    assert asset["shot_number"] == 2
+    assert (asset["width"], asset["height"]) == (1344, 768)
+    assert "AI-generated" in asset["source_credit"]
+    assert prompts[0].endswith("Map of air defense identification zone")
+
+    assets = (await client.get(f"/api/projects/{pid}/assets")).json()
+    assert [(a["id"], a["shot_number"]) for a in assets] == [(asset["id"], 2)]
+
+    assert (await client.post(f"/api/projects/{pid}/images", json={"shot_number": 9})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_request_image_decodes_inline_data(monkeypatch):
+    import base64
+    import httpx
+    from app.config import settings
+    from app.services import gemini
+
+    png = _dummy_image_bytes(16, 9)
+    payload = {"candidates": [{"content": {"parts": [{"text": "here"}, {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(png).decode()}}]}}]}
+    seen = {}
+
+    def handler(request):
+        seen["body"] = request.content
+        return httpx.Response(200, json=payload)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "k")
+    monkeypatch.setattr(gemini.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler)))
+    assert await gemini.request_image("a ship") == (png, "image/png")
+    assert b'"IMAGE"' in seen["body"]
