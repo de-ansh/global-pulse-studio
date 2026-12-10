@@ -73,6 +73,14 @@ export const useScript = (projectId: string) => {
       const s = await api.getScript(projectId);
       if (live.current) { setScript(s); setNotice(r.saved ? 'Saved a new copy to the Wayback Machine.' : 'Linked the newest copy the Wayback Machine already had.'); }
     }),
+    watch: () => run('watch', async () => {
+      const s = await api.watchScript(projectId);
+      if (!live.current) return;
+      setScript(s);
+      const changed = s.sources.filter((x) => x.watch?.status === 'changed' || x.watch?.status === 'gone').length;
+      const unread = s.sources.filter((x) => x.watch?.status === 'unreachable').length;
+      setNotice(`${changed ? `${changed} cited report${changed === 1 ? '' : 's'} changed or disappeared. Lines citing them are marked.` : 'No cited report changed.'}${unread ? ` ${unread} could not be read.` : ''}`);
+    }),
     write: () => run('write', async () => { const s = await api.generateScript(projectId); if (live.current) setScript(s); }),
     // onlyUnchecked: judge new and edited lines only, keeping earlier verdicts.
     check: (onlyUnchecked = false) => run('check', async () => { const s = await api.checkScript(projectId, onlyUnchecked); if (live.current) setScript(s); }),

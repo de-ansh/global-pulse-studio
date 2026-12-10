@@ -113,6 +113,14 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
                   {!s ? <span className="text-bad">Cites “{id}”, which does not exist</span>
                     : s.kind === 'article' ? <>
                       <Ext href={s.url}>{s.title}</Ext><p className="text-muted">{s.outlet}, {s.published_at}</p>
+                      {s.watch?.status === 'gone' && <p className="text-warn">This page is gone (checked {day(s.watch.checked_at)}). Use the archived copy or find another source.</p>}
+                      {s.watch?.status === 'changed' && (
+                        <div className="text-warn space-y-1">
+                          <p>Changed since the script was written (checked {day(s.watch.checked_at)}).</p>
+                          {s.watch.correction && <p>New note on the page: “{s.watch.correction}”</p>}
+                          {s.watch.removed.map((r) => <p key={r}>No longer says: “{r}”</p>)}
+                        </div>
+                      )}
                       {s.archive_url ? <Ext href={s.archive_url}>Archived copy</Ext>
                         : s.url && <button className="btn-text" disabled={state.busy !== null} onClick={() => state.archive(s.url!)}>{state.busy === `archive-${s.url}` ? 'Saving…' : 'Save to archive'}</button>}
                     </>

@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import init_db
 from app.routers import health_router, radar_router, projects_router
 from app.routers.radar import scheduled_scans
+from app.routers.projects import scheduled_watch
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 FRONTEND_DIST = FRONTEND_DIR / "dist"
@@ -22,9 +23,10 @@ async def lifespan(app: FastAPI):
     """Lifespan handler for database table creation and seed initialization."""
     auth.check_config()
     await init_db()
-    task = asyncio.create_task(scheduled_scans(settings.SCAN_INTERVAL_MINUTES)) if settings.SCAN_INTERVAL_MINUTES > 0 else None
+    tasks = [asyncio.create_task(loop(every)) for loop, every in
+             ((scheduled_scans, settings.SCAN_INTERVAL_MINUTES), (scheduled_watch, settings.WATCH_INTERVAL_HOURS)) if every > 0]
     yield
-    if task:
+    for task in tasks:
         task.cancel()
 
 

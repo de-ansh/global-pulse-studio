@@ -52,6 +52,7 @@ export const ScriptScreen: React.FC<Props> = (p) => {
   const menu = state.script
     ? [
         { label: 'Check every line again', onSelect: () => state.check(), disabled: working || !features.ai },
+        { label: 'Check reports for changes', onSelect: state.watch, disabled: working },
         { label: 'Make it longer', onSelect: state.extend, disabled: working || !features.ai },
         { label: 'Add facts to check list', onSelect: state.extractClaims, disabled: working || !features.ai },
         { label: 'Rewrite script', onSelect: () => rewrite(), disabled: working || !features.ai },

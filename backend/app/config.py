@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     MAX_CONCURRENT_FEEDS: int = 5
     # Automatic background scans every N minutes (env: GPS_SCAN_INTERVAL_MINUTES); 0 = manual scans only
     SCAN_INTERVAL_MINUTES: float = 0
+    # Re-read every script's cited reports every N hours and flag changes (env: GPS_WATCH_INTERVAL_HOURS); 0 = button only
+    WATCH_INTERVAL_HOURS: float = 0
     USER_AGENT: str = "GlobalPulseStudio/0.1.0 (+https://github.com/opensource/global-pulse-studio)"
 
     # Google Fact Check Tools API key (env: GPS_FACTCHECK_API_KEY); fact-check lookups are disabled without it

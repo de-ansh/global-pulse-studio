@@ -237,7 +237,14 @@ def pick_years(series: List[Tuple[int, float]], wanted: List[int], this_year: in
     return named or sorted([(y, v) for y, v in by_year.items() if y <= this_year], reverse=True)[:2]
 
 
-async def check_stats(http: httpx.AsyncClient, text: str, this_year: int, errors: List[str]) -> List[Dict[str, Any]]:
+def _shared(cache: Dict[Any, Any], key: Any, make) -> "asyncio.Future":
+    """One lookup per key per run: lines that name the same person or country share the request."""
+    if key not in cache:
+        cache[key] = asyncio.ensure_future(make())
+    return cache[key]
+
+
+async def check_stats(http: httpx.AsyncClient, text: str, this_year: int, errors: List[str], cache: Optional[Dict[Any, Any]] = None) -> List[Dict[str, Any]]:
     sentences = re.split(r"(?<=[.!?])\s+", text or "")
     indicators = [(i, [x for x in sentences if re.search(i[1], x, re.IGNORECASE)]) for i in INDICATORS]
     indicators = [(i, found) for i, found in indicators if found]
@@ -257,7 +264,7 @@ async def check_stats(http: httpx.AsyncClient, text: str, this_year: int, errors
                 if not code:
                     continue
                 try:
-                    series = await fetch(http, code, iso3)
+                    series = await _shared(cache if cache is not None else {}, (source, code, iso3), lambda: fetch(http, code, iso3))
                 except (httpx.HTTPError, ValueError, KeyError, TypeError):
                     errors.append(f"{source} data for {written.title()} could not be loaded.")
                     continue
@@ -274,31 +281,52 @@ async def check_stats(http: httpx.AsyncClient, text: str, this_year: int, errors
 
 # ---------------------------------------------------------------- all together
 
-async def check_details(text: str, sources: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Quotes, people and statistics for one statement. Never raises for an outside service being down."""
+async def check_details(
+    text: str, sources: List[Dict[str, Any]], *, http: Optional[httpx.AsyncClient] = None, cache: Optional[Dict[Any, Any]] = None,
+) -> Dict[str, Any]:
+    """Quotes, people and statistics for one statement. Never raises for an outside service being down.
+
+    Pass one ``http`` client and ``cache`` dict when checking many lines, so repeated names and countries are looked up once.
+    """
+    if http is None:
+        async with client() as own:
+            return await check_details(text, sources, http=own, cache=cache)
+    cache = {} if cache is None else cache
     now = datetime.now(timezone.utc)
     errors: List[str] = []
-    people: List[Dict[str, Any]] = []
-    stats: List[Dict[str, Any]] = []
-    async with client() as http:
-        async def person(title: str, name: str):
-            try:
-                return await check_person(http, title, name, now.date().isoformat())
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                errors.append(f"Wikidata could not be reached for {name}.")
-                return None
 
-        async def statistics():
-            try:
-                return await check_stats(http, text, now.year, errors)
-            except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
-                errors.append("The country list for official statistics could not be loaded.")
-                return []
+    async def person(title: str, name: str):
+        try:
+            found = await _shared(cache, ("person", name), lambda: check_person(http, title, name, now.date().isoformat()))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            errors.append(f"Wikidata could not be reached for {name}.")
+            return None
+        # The lookup is shared, but whether the title fits depends on how this line words it.
+        return {**found, "title": title, "matches": title_matches(title, found["roles"]) if found["roles"] else found["matches"]}
 
-        found = await asyncio.gather(*(person(t, n) for t, n in titled_people(text)), statistics())
-        people = [p for p in found[:-1] if p]
-        stats = found[-1]
-    return {"quotes": check_quotes(text, sources), "people": people, "stats": stats, "errors": errors}
+    async def statistics():
+        try:
+            return await check_stats(http, text, now.year, errors, cache)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
+            errors.append("The country list for official statistics could not be loaded.")
+            return []
+
+    found = await asyncio.gather(*(person(t, n) for t, n in titled_people(text)), statistics())
+    return {"quotes": check_quotes(text, sources), "people": [p for p in found[:-1] if p], "stats": found[-1], "errors": errors}
+
+
+def warnings(result: Dict[str, Any]) -> List[str]:
+    """Plain-language problems from check_details, for a script line's check. Outside-service errors are left out."""
+    out = [f"Quote not found word for word in the cited sources: “{q['quote']}”" for q in result["quotes"] if not q["found_in"]]
+    for p in result["people"]:
+        if p["matches"] is False:
+            current = "; ".join(r["label"] for r in p["roles"] if r["current"]) or "none"
+            out.append(f"Wikidata lists no current “{p['title'].split()[-1]}” role for {p['name']} (current: {current}).")
+    for st in result["stats"]:
+        if st["close"] is False:
+            figures = ", ".join(f"{v['value']:g}{st['unit']} ({v['source']} {v['year']}{' est.' if v['estimate'] else ''})" for v in st["values"])
+            out.append(f"{st['indicator']} in {st['country']}: the line says {st['text_figure']:g}{st['unit']}; official figures are {figures}.")
+    return out
 
 
 # ---------------------------------------------------------------- web archive

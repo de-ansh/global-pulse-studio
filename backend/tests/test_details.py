@@ -161,3 +161,36 @@ async def test_archive_records_copy_on_facts_and_sources(client: AsyncClient, db
     monkeypatch.setattr(details, "archive_page", nothing)
     assert (await client.post(f"/api/projects/{pid}/archive", json={"url": link})).status_code == 422
     assert (await client.post(f"/api/projects/{pid}/archive", json={"url": "javascript:alert(1)"})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_script_check_adds_detail_warnings_and_weakens_misquotes(client: AsyncClient, db_session, monkeypatch):
+    from app.services import verifier
+    pid = (await client.post("/api/projects", json={"title": "Check"})).json()["id"]
+    db_session.add(Script(id="scr_c", project_id=pid, model="test", stats={}, sources=SOURCES, content={"acts": [{"beats": [
+        {"kind": "fact", "narration": 'He said "we will not bow to pressure".', "citations": ["S1"]},
+        {"kind": "fact", "narration": 'He said "we will never negotiate again".', "citations": ["S1"]},
+    ]}]}))
+    await db_session.commit()
+
+    async def fake_generate(system, prompt, schema, **kw):
+        quote = {"source_id": "S1", "quote": "We will not bow to pressure"}
+        return {"results": [{"statement_id": f"L1.{i}", "verdict": "supported", "explanation": "ok", "quotes": [quote]} for i in (1, 2)]}, "m"
+
+    monkeypatch.setattr(verifier.gemini, "generate_json", fake_generate)
+    beats = (await client.post(f"/api/projects/{pid}/script/check")).json()["content"]["acts"][0]["beats"]
+    assert beats[0]["support"]["verdict"] == "supported" and "detail_warnings" not in beats[0]["support"]
+    assert beats[1]["support"]["verdict"] == "partly_supported"
+    assert beats[1]["support"]["detail_warnings"] == ["Quote not found word for word in the cited sources: “we will never negotiate again”"]
+
+
+def test_warnings_for_title_and_figure_mismatches():
+    result = {"quotes": [], "people": [
+        {"name": "A B", "title": "Foreign Minister", "matches": False, "roles": [{"label": "President of X", "current": True}]},
+        {"name": "C D", "title": "President", "matches": None, "roles": []},
+    ], "stats": [{"indicator": "Inflation", "country": "Iran", "unit": "%", "text_figure": 10.0, "close": False,
+                  "values": [{"source": "IMF", "year": 2026, "value": 78.6, "estimate": True}]}]}
+    assert details.warnings(result) == [
+        "Wikidata lists no current “Minister” role for A B (current: President of X).",
+        "Inflation in Iran: the line says 10%; official figures are 78.6% (IMF 2026 est.).",
+    ]

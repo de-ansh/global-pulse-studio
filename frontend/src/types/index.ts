@@ -139,6 +139,7 @@ export interface SupportResult {
   verdict: SupportVerdictType;
   explanation: string;
   numerical_warning?: string;
+  detail_warnings?: string[]; // quotes, titles, official figures (no AI)
   quotes: { source_id: string; quote: string }[]; // verified verbatim against the source by the backend
 }
 
@@ -280,6 +281,9 @@ export interface ScriptSource {
   text?: string;
   status?: ClaimStatus;
   archive_url?: string;
+  full_text?: boolean;
+  // Correction watch: whether the report changed since the script was written.
+  watch?: { checked_at: string; status: 'unchanged' | 'changed' | 'gone' | 'unreachable'; removed: string[]; correction: string | null };
 }
 
 /** A source the script writer is given, without its text. */
