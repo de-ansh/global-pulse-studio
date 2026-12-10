@@ -413,7 +413,8 @@ def _encode_segment(ffmpeg: str, seg: Dict[str, Any], out: Path) -> None:
     seconds = seg["frames"] / FPS
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-i", str(seg["background"])]
     for path, _, _ in seg["overlays"]:
-        cmd += ["-loop", "1", "-framerate", str(FPS), "-i", str(path)]
+        # One frame, read once: overlay repeats an input's last frame, so looping would only re-decode the PNG.
+        cmd += ["-i", str(path)]
     graph = (
         f"[0]scale=w='trunc({WIDTH}*(1+{ZOOM}*t/{seconds:.3f})/2)*2':h=-2:eval=frame,crop={WIDTH}:{HEIGHT}[b0]"
         if seg["zoom"] else "[0]null[b0]"
