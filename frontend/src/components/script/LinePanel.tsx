@@ -8,6 +8,7 @@ import { PrimarySources } from '../research/ClaimFindings';
 import { lineTrust, VERDICTS } from '../../trust';
 import { Alert, day, Ext, Status, useConfirm } from '../ui';
 import { Verdict } from '../Verdict';
+import { DetailChecks } from '../DetailChecks';
 import { LineEditor } from './LineEditor';
 import { ScriptState } from './useScript';
 
@@ -110,13 +111,18 @@ export const LinePanel: React.FC<Props> = ({ act, line, beat, sources, shot, sta
               return (
                 <li key={id} className="py-2">
                   {!s ? <span className="text-bad">Cites “{id}”, which does not exist</span>
-                    : s.kind === 'article' ? <><Ext href={s.url}>{s.title}</Ext><p className="text-muted">{s.outlet}, {s.published_at}</p></>
+                    : s.kind === 'article' ? <>
+                      <Ext href={s.url}>{s.title}</Ext><p className="text-muted">{s.outlet}, {s.published_at}</p>
+                      {s.archive_url ? <Ext href={s.archive_url}>Archived copy</Ext>
+                        : s.url && <button className="btn-text" disabled={state.busy !== null} onClick={() => state.archive(s.url!)}>{state.busy === `archive-${s.url}` ? 'Saving…' : 'Save to archive'}</button>}
+                    </>
                     : <>Your fact ({s.status}): {s.text}</>}
                 </li>
               );
             })}
           </ul>
         )}
+        <DetailChecks load={() => api.checkLineDetails(state.projectId, act, line)} />
         <section className="space-y-2">
           <h2>Visual</h2>
           {beat.broll && <p className="text-sm">Suggested: {beat.broll}</p>}

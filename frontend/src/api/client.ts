@@ -1,4 +1,5 @@
 import {
+  DetailChecks,
   EventCluster,
   StoryMapData,
   ScanSummary,
@@ -298,6 +299,25 @@ export const api = {
 
   async suggestLineFix(projectId: string, act: number, line: number): Promise<{ narration: string | null; reason: string }> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/lines/${act}/${line}/suggest`, { method: 'POST' });
+    return handleResponse(res);
+  },
+
+  async checkLineDetails(projectId: string, act: number, line: number): Promise<DetailChecks> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/lines/${act}/${line}/details`, { method: 'POST' });
+    return handleResponse<DetailChecks>(res);
+  },
+
+  async checkClaimDetails(projectId: string, claimId: string): Promise<DetailChecks> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/claims/${encodeURIComponent(claimId)}/details`, { method: 'POST' });
+    return handleResponse<DetailChecks>(res);
+  },
+
+  async archiveSource(projectId: string, url: string): Promise<{ url: string; archive_url: string; saved: boolean }> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
     return handleResponse(res);
   },
 

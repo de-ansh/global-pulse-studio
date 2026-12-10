@@ -68,6 +68,11 @@ export const useScript = (projectId: string) => {
       const s = await api.getScript(projectId);
       if (live.current) setScript(s);
     },
+    archive: (url: string) => run(`archive-${url}`, async () => {
+      const r = await api.archiveSource(projectId, url);
+      const s = await api.getScript(projectId);
+      if (live.current) { setScript(s); setNotice(r.saved ? 'Saved a new copy to the Wayback Machine.' : 'Linked the newest copy the Wayback Machine already had.'); }
+    }),
     write: () => run('write', async () => { const s = await api.generateScript(projectId); if (live.current) setScript(s); }),
     // onlyUnchecked: judge new and edited lines only, keeping earlier verdicts.
     check: (onlyUnchecked = false) => run('check', async () => { const s = await api.checkScript(projectId, onlyUnchecked); if (live.current) setScript(s); }),

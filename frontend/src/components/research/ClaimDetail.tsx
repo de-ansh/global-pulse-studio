@@ -3,6 +3,7 @@ import { IsAdmin } from '../../me';
 import { ClaimCacheMatch, ClaimStatus, ClusterCrossCheckResult, FactCheck, PrimarySourceResults } from '../../types';
 import { api } from '../../api/client';
 import { useFeatures } from '../../features';
+import { DetailChecks } from '../DetailChecks';
 import { FactChecks } from '../FactChecks';
 import { Verdict } from '../Verdict';
 import { Alert, day, plural, useConfirm, Working } from '../ui';
@@ -101,6 +102,7 @@ export const ClaimDetail: React.FC<ClaimProps> = ({ claim, projectId, onUpdate, 
         </div>
         {primary && <PrimarySources found={primary} attached={claim.evidence.map((e) => e.url)} busy={busy !== null} onAdd={addEvidence} />}
         {cross && <CrossCheck result={cross} />}
+        <DetailChecks load={() => api.checkClaimDetails(projectId, claim.id)} />
         <FactChecks
           subject="this fact"
           load={() => api.getClaimFactChecks(projectId, claim.id)}

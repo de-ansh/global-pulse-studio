@@ -279,6 +279,7 @@ export interface ScriptSource {
   published_at?: string;
   text?: string;
   status?: ClaimStatus;
+  archive_url?: string;
 }
 
 /** A source the script writer is given, without its text. */
@@ -519,3 +520,13 @@ export interface MediaVerificationResult {
 }
 
 
+
+/** Detail checks without AI: quotes, people's roles (Wikidata) and figures (IMF, World Bank). */
+export interface DetailChecks {
+  quotes: { quote: string; found_in: { id: string; title?: string; outlet?: string; url?: string } | null }[];
+  people: { name: string; title: string; label: string | null; wikidata_url: string | null; matches: boolean | null;
+    roles: { label: string; start: string | null; end: string | null; current: boolean }[] }[];
+  stats: { indicator: string; country: string; unit: string; text_figure: number | null; close: boolean | null;
+    values: { source: string; year: number; value: number; estimate: boolean }[] }[];
+  errors: string[];
+}
