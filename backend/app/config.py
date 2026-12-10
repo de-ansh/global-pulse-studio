@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Google Fact Check Tools API key (env: GPS_FACTCHECK_API_KEY); fact-check lookups are disabled without it
     FACTCHECK_API_KEY: str = ""
 
+    # archive.org S3-style keys "access:secret" (env: GPS_ARCHIVE_ORG_KEYS) to save fresh Wayback copies; without them
+    # "Save to archive" links the newest existing copy instead. Free at https://archive.org/account/s3.php
+    ARCHIVE_ORG_KEYS: str = ""
     # Google Cloud Vision API key for reverse image/video search (env: GPS_VISION_API_KEY)
     VISION_API_KEY: str = ""
 

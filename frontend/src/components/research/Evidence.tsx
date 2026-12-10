@@ -28,6 +28,16 @@ export const Evidence: React.FC<Props> = ({ claim, projectId, busy, onSave }) =>
     } catch (err: any) { setError(err.message); } finally { setChecking(null); }
   };
 
+  // A search link ("/web/*/") is only a guess; this saves or finds a real copy and stores it on the evidence.
+  const archive = async (url: string) => {
+    setChecking(`archive-${url}`);
+    setError(null);
+    try {
+      const res = await api.archiveSource(projectId, url);
+      await onSave(claim.evidence.map((ev) => (ev.url === url ? { ...ev, archive_url: res.archive_url } : ev)));
+    } catch (err: any) { setError(err.message); } finally { setChecking(null); }
+  };
+
   const add = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -48,7 +58,9 @@ export const Evidence: React.FC<Props> = ({ claim, projectId, busy, onSave }) =>
             <li key={`${ev.url}-${i}`} className="py-2">
               <p className="text-sm"><Ext href={ev.url}>{ev.label || ev.url}</Ext></p>
               <div className="flex flex-wrap gap-x-5">
-                {ev.archive_url && <a className="btn-text" href={ev.archive_url} target="_blank" rel="noreferrer">Archived copy</a>}
+                {ev.archive_url && !ev.archive_url.includes('/web/*/')
+                  ? <a className="btn-text" href={ev.archive_url} target="_blank" rel="noreferrer">Archived copy</a>
+                  : <button className="btn-text" disabled={checking !== null || busy} onClick={() => archive(ev.url)}>{checking === `archive-${ev.url}` ? 'Saving…' : 'Save to archive'}</button>}
                 <button className="btn-text" disabled={checking !== null} onClick={() => checkMedia(ev.url)}>{checking === ev.url ? 'Checking…' : 'Check for recycled footage'}</button>
                 <button className="btn-text" disabled={busy} aria-label={`Remove evidence ${ev.label || ev.url}`} onClick={() => remove(i)}>Remove</button>
               </div>

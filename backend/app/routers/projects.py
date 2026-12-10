@@ -7,10 +7,11 @@ import re
 import shutil
 import tempfile
 import uuid
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
 from sqlalchemy import select, delete, func, update
@@ -53,7 +54,7 @@ from app.schemas.project import (
     MediaVerificationRequest,
     MediaVerificationResponse,
 )
-from app.services import gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap
+from app.services import details, gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap
 from app.services.clusterer import tokenize_title
 from app.services.fulltext import ensure_full_text, fetch_page_text, web_client
 from app.schemas.event import FactCheckResponse
@@ -485,16 +486,10 @@ async def suggest_primary_sources(project_id: str, claim_id: str, db: AsyncSessi
     return await sourcefinder.find_primary_sources(claim.text)
 
 
-@router.post("/{project_id}/claims/{claim_id}/check", response_model=ClaimResponse)
-async def check_claim(project_id: str, claim_id: str, db: AsyncSession = Depends(get_db)):
-    """AI evidence check: compare the claim to the event's most relevant reports and its attached evidence.
-
-    The result is a suggestion with verbatim, code-verified quotes; the claim's own verdict is never changed.
-    """
-    claim = await _get_claim_or_404(db, project_id, claim_id)
+async def _claim_sources(db: AsyncSession, project_id: str, claim: Claim) -> List[dict]:
+    """The event's reports most relevant to the claim, plus its attached evidence; 422 when there are none."""
     project = await _get_project_or_404(db, project_id)
     articles = await _cluster_articles(db, project.cluster_id)
-
     # Rank reports by word overlap with the claim so the check reads the few that matter.
     claim_tokens = tokenize_title(claim.text)
     ranked = sorted(articles, key=lambda a: len(claim_tokens & tokenize_title(f"{a.title} {a.clean_text or ''}")), reverse=True)
@@ -504,7 +499,54 @@ async def check_claim(project_id: str, claim_id: str, db: AsyncSession = Depends
             status_code=422,
             detail="Nothing to check against. Link the project to a Radar event or attach readable evidence to this claim.",
         )
-    await db.commit()  # persist fetched full text even if the AI call fails
+    await db.commit()  # persist fetched full text even if a later step fails
+    return sources
+
+
+@router.post("/{project_id}/archive")
+async def archive_source(
+    project_id: str,
+    # Kept exactly as sent (not normalised) so it matches the link stored on facts and sources.
+    url: str = Body(..., embed=True, pattern=r"^https?://\S+$", max_length=2000),
+    db: AsyncSession = Depends(get_db),
+):
+    """Save (or find) a Wayback copy of a source and record it on every fact and script source with that link."""
+    await _get_project_or_404(db, project_id)
+    try:
+        result = await details.archive_page(url, settings.ARCHIVE_ORG_KEYS)
+    except httpx.HTTPError:
+        raise gemini.bad_gateway("The Wayback Machine could not be reached. Try again in a minute.")
+    if not result["archive_url"]:
+        hint = "" if settings.ARCHIVE_ORG_KEYS else " To save new copies, set GPS_ARCHIVE_ORG_KEYS (free archive.org keys)."
+        raise HTTPException(status_code=422, detail=f"The Wayback Machine has no copy of this page yet.{hint}")
+    archive_url = result["archive_url"]
+    # JSON columns only save when reassigned, so each list is rebuilt rather than edited in place.
+    claims = (await db.execute(select(Claim).where(Claim.project_id == project_id))).scalars().all()
+    for claim in claims:
+        if any(ev.get("url") == url for ev in claim.evidence or []):
+            claim.evidence = [{**ev, "archive_url": archive_url} if ev.get("url") == url else ev for ev in claim.evidence]
+    script = (await db.execute(select(Script).where(Script.project_id == project_id))).scalar_one_or_none()
+    if script and any(s.get("url") == url for s in script.sources or []):
+        script.sources = [{**s, "archive_url": archive_url} if s.get("url") == url else s for s in script.sources]
+    await db.commit()
+    return {"url": url, **result}
+
+
+@router.post("/{project_id}/claims/{claim_id}/details")
+async def check_claim_details(project_id: str, claim_id: str, db: AsyncSession = Depends(get_db)):
+    """Quotes against the reports, people's roles (Wikidata) and figures (IMF, World Bank). No AI; nothing is saved."""
+    claim = await _get_claim_or_404(db, project_id, claim_id)
+    return await details.check_details(claim.text, await _claim_sources(db, project_id, claim))
+
+
+@router.post("/{project_id}/claims/{claim_id}/check", response_model=ClaimResponse)
+async def check_claim(project_id: str, claim_id: str, db: AsyncSession = Depends(get_db)):
+    """AI evidence check: compare the claim to the event's most relevant reports and its attached evidence.
+
+    The result is a suggestion with verbatim, code-verified quotes; the claim's own verdict is never changed.
+    """
+    claim = await _get_claim_or_404(db, project_id, claim_id)
+    sources = await _claim_sources(db, project_id, claim)
 
     checked = await verifier.check_statements([{"id": "claim", "text": claim.text, "source_ids": [s["id"] for s in sources]}], sources)
     result = checked["claim"]
@@ -1111,9 +1153,8 @@ async def extend_script(project_id: str, db: AsyncSession = Depends(get_db)):
     return script
 
 
-@router.post("/{project_id}/script/lines/{act}/{line}/suggest")
-async def suggest_line_fix(project_id: str, act: int, line: int, db: AsyncSession = Depends(get_db)):
-    """Suggest a wording of one line that its cited sources support (one Gemini call). Nothing is saved."""
+async def _script_line(db: AsyncSession, project_id: str, act: int, line: int) -> Tuple[Script, dict, List[dict]]:
+    """A script line (0-based act and line) and the sources it cites; 404 when the script or line is gone."""
     script = (await db.execute(select(Script).where(Script.project_id == project_id))).scalar_one_or_none()
     if not script:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
@@ -1121,9 +1162,21 @@ async def suggest_line_fix(project_id: str, act: int, line: int, db: AsyncSessio
     beats = acts[act].get("beats", []) if 0 <= act < len(acts) else []
     if not 0 <= line < len(beats):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That line no longer exists. Reload the script.")
-    beat = beats[line]
-    cites = set(beat.get("citations") or [])
-    sources = [s for s in script.sources if s["id"] in cites]
+    cites = set(beats[line].get("citations") or [])
+    return script, beats[line], [s for s in script.sources if s["id"] in cites]
+
+
+@router.post("/{project_id}/script/lines/{act}/{line}/details")
+async def check_line_details(project_id: str, act: int, line: int, db: AsyncSession = Depends(get_db)):
+    """Quotes against the line's cited sources, people's roles and figures. No AI; nothing is saved."""
+    _, beat, sources = await _script_line(db, project_id, act, line)
+    return await details.check_details(beat.get("narration") or "", sources)
+
+
+@router.post("/{project_id}/script/lines/{act}/{line}/suggest")
+async def suggest_line_fix(project_id: str, act: int, line: int, db: AsyncSession = Depends(get_db)):
+    """Suggest a wording of one line that its cited sources support (one Gemini call). Nothing is saved."""
+    _, beat, sources = await _script_line(db, project_id, act, line)
     if not sources:
         raise HTTPException(status_code=422, detail="This line cites no source. Find a source for it first.")
     data, _ = await gemini.generate_json(
