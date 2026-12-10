@@ -113,6 +113,16 @@ By default feeds are only scanned when you click Scan. To scan in the background
 echo 'GPS_SCAN_INTERVAL_MINUTES=30' >> backend/.env
 ```
 
+### Optional: Correction Watch and Web Archive
+**Check reports for changes** (script menu) re-reads every report the script cites and marks lines whose report was edited, gained a correction note, or disappeared. To run it for every script once a day:
+```bash
+echo 'GPS_WATCH_INTERVAL_HOURS=24' >> backend/.env
+```
+**Save to archive** links the newest Wayback Machine copy of a source. To save fresh copies, add free archive.org keys (https://archive.org/account/s3.php):
+```bash
+echo 'GPS_ARCHIVE_ORG_KEYS=access:secret' >> backend/.env
+```
+
 ### Required: Sign in with Google
 Every page and API route needs a signed-in user. Only the email addresses you list get in, and the app stays locked until this is configured. Only the sign-in routes and the `/api/health` probe are public.
 

@@ -54,7 +54,7 @@ from app.schemas.project import (
     MediaVerificationRequest,
     MediaVerificationResponse,
 )
-from app.services import details, gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap
+from app.services import details, watch, gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap
 from app.services.clusterer import tokenize_title
 from app.services.fulltext import ensure_full_text, fetch_page_text, web_client
 from app.schemas.event import FactCheckResponse
@@ -958,6 +958,51 @@ async def _commit_script(db: AsyncSession) -> None:
         )
 
 
+async def _watch_script(db: AsyncSession, project_id: str) -> Optional[Script]:
+    """Re-read a script's cited reports and store what changed on each source. None when there is no script."""
+    script = (await db.execute(select(Script).where(Script.project_id == project_id))).scalar_one_or_none()
+    if not script:
+        return None
+    urls = {s["id"]: s.get("url") for s in script.sources or []}
+    results = await watch.watch_sources(script.sources or [])
+    # Fetching takes a while: apply the results to the sources as they are now, not as they were.
+    script = (
+        await db.execute(select(Script).where(Script.project_id == project_id).execution_options(populate_existing=True))
+    ).scalar_one_or_none()
+    if not script:
+        return None
+    script.sources = watch.apply(script.sources or [], results, urls)
+    await _commit_script(db)
+    await db.refresh(script)
+    return script
+
+
+@router.post("/{project_id}/script/watch", response_model=ScriptResponse)
+async def watch_script_sources(project_id: str, db: AsyncSession = Depends(get_db)):
+    """Check whether the reports this script cites changed, gained a correction, or disappeared."""
+    script = await _watch_script(db, project_id)
+    if not script:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No script yet. Generate one first.")
+    return script
+
+
+async def scheduled_watch(interval_hours: float) -> None:
+    """Background loop started at app startup when GPS_WATCH_INTERVAL_HOURS > 0."""
+    from app.database import AsyncSessionLocal
+    while True:
+        await asyncio.sleep(interval_hours * 3600)
+        try:
+            async with AsyncSessionLocal() as db:
+                project_ids = (await db.execute(select(Script.project_id))).scalars().all()
+            for project_id in project_ids:
+                async with AsyncSessionLocal() as db:
+                    script = await _watch_script(db, project_id)
+                if script and watch.changed_count(script.sources):
+                    logger.info("Correction watch: %s has %d changed report(s)", project_id, watch.changed_count(script.sources))
+        except Exception:
+            logger.exception("Correction watch failed")
+
+
 @router.patch("/{project_id}/script/lines/{act}/{line}", response_model=ScriptResponse)
 async def edit_script_line(project_id: str, act: int, line: int, payload: ScriptLineUpdate, request: Request, db: AsyncSession = Depends(get_db)):
     """Edit one line (0-based act and line). The line's AI check is dropped, because it judged the old wording."""
@@ -1039,6 +1084,24 @@ async def check_script(project_id: str, only_unchecked: bool = False, db: AsyncS
             beat["support"]["numerical_warning"] = num_check["warning"]
             if beat["support"]["verdict"] == "supported":
                 beat["support"]["verdict"] = "partly_supported"
+
+    # Quotes, titles and official figures on the same lines (no AI). A missing quote weakens "supported";
+    # title and figure mismatches are warnings only, since Wikidata and official data can lag the news.
+    async with details.client() as http:
+        cache: dict = {}
+        limit = asyncio.Semaphore(4)
+
+        async def detail(beat: dict) -> None:
+            cites = set(beat.get("citations") or [])
+            async with limit:
+                found = await details.check_details(beat["narration"], [s for s in script.sources if s.get("id") in cites], http=http, cache=cache)
+            notes = details.warnings(found)
+            if notes:
+                beat["support"]["detail_warnings"] = notes
+            if any(not q["found_in"] for q in found["quotes"]) and beat["support"]["verdict"] == "supported":
+                beat["support"]["verdict"] = "partly_supported"
+
+        await asyncio.gather(*(detail(b) for b in beats.values()))
 
     # The check can take a minute: keep edits made meanwhile, and drop verdicts on wording that changed.
     created_at = script.created_at

@@ -15,6 +15,7 @@ export const Verdict: React.FC<Props> = ({ result, sources }) => (
     {result.verdict === 'unverifiable' && <p>The quote the AI gave was not found in the source.</p>}
     {result.explanation && <p>{result.explanation}</p>}
     {result.numerical_warning && <p className="text-warn">{result.numerical_warning}</p>}
+    {result.detail_warnings?.map((w) => <p key={w} className="text-warn">{w}</p>)}
     {result.quotes.map((q, i) => (
       <blockquote key={i} className="pl-3 border-l border-edge">
         “{q.quote}” <span className="text-muted"><Ext href={sources[q.source_id]?.url}>{sources[q.source_id]?.outlet || q.source_id}</Ext></span>

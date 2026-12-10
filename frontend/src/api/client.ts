@@ -302,6 +302,11 @@ export const api = {
     return handleResponse(res);
   },
 
+  async watchScript(projectId: string): Promise<NarrationScript> {
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/watch`, { method: 'POST' });
+    return handleResponse<NarrationScript>(res);
+  },
+
   async checkLineDetails(projectId: string, act: number, line: number): Promise<DetailChecks> {
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/script/lines/${act}/${line}/details`, { method: 'POST' });
     return handleResponse<DetailChecks>(res);

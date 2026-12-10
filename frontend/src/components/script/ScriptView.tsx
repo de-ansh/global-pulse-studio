@@ -15,6 +15,7 @@ interface Props { script: NarrationScript; project: Project; state: ScriptState;
 const languageName = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
 
 export const ScriptView: React.FC<Props> = ({ script, project, state, canAct, onRewrite }) => {
+  const changed = new Set(script.sources.filter((s) => s.watch?.status === 'changed' || s.watch?.status === 'gone').map((s) => s.id));
   const [line, setLine] = useUrlState('line', '');
   const selected = line || null;
   const setSelected = (next: string | null | ((from: string | null) => string | null)) =>
@@ -82,12 +83,14 @@ export const ScriptView: React.FC<Props> = ({ script, project, state, canAct, on
                 const trust = lineTrust(bt);
                 const on = selected === key;
                 const sources = bt.citations?.length || 0;
+                const sourceChanged = bt.citations?.some((id) => changed.has(id));
                 return (
                   <div key={key} className={`mt-3 pl-4 border-l-2 scroll-mt-32 scroll-mb-[55vh] lg:scroll-mb-4 ${on ? 'border-accent' : 'border-transparent'}`}>
                     <p className="leading-relaxed">{bt.narration}</p>
                     <button id={`line-${key}`} className="min-h-[44px] sm:min-h-[32px] inline-flex flex-wrap items-center gap-x-3 text-left hover:underline underline-offset-4" aria-expanded={on} aria-label={`Evidence for line ${bi + 1} of ${act.title}: ${trust?.label || bt.kind}`} disabled={draft && !on} onClick={() => (on ? !draft && close() : setSelected(key))}>
                       {trust ? <Status {...trust} plain={trust.tone === 'ok'} /> : <span className="meta capitalize">{bt.kind}</span>}
                       <span className="meta">{sources > 0 && plural(sources, 'source')}{shotFor(ai, bi)?.media_asset && `${sources > 0 ? ', ' : ''}has visual`}</span>
+                      {sourceChanged && <span className="text-sm text-warn">Source changed</span>}
                     </button>
                   </div>
                 );
