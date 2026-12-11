@@ -1,8 +1,9 @@
-"""One frame-exact timeline for a silent portrait video, narration cues and draft captions."""
+"""One frame-exact timeline for portrait video, optional human narration and draft captions."""
 from __future__ import annotations
 
 import io
 import math
+import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
@@ -14,6 +15,10 @@ WIDTH, HEIGHT = 1080, 1920
 MAX_SECONDS = 180
 MAX_SHOTS = 24
 CREDIT_FRAMES = 5 * render.FPS
+MAX_TAKE_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_BYTES = 32 * 1024 * 1024
+SAMPLE_RATE = 48_000
+BYTES_PER_FRAME = SAMPLE_RATE // render.FPS * 2
 REVIEW_VERDICTS = {"contradicted", "not_addressed", "partly_supported", "unverifiable"}
 
 
@@ -97,6 +102,10 @@ def _documents(plan, missing):
     read = [_text(plan["title"]), "", "Record each block separately and align its first word to the start cue.",
             "The MP4 is silent. Do not read the timestamps. The optional captions are a timing guide;",
             "adjust them after recording. The last five seconds are for credits.", ""]
+    if plan.get("narrated"):
+        read[2:5] = ["Your recorded takes start at the cues below. Longer takes extend their shots.",
+                     "The captions use the script, not a transcription. Review them before uploading.",
+                     "The last five seconds are silent for credits."]
     if plan["pending"]:
         read.extend(["Check these factual shots against their sources before publishing: "
                      + ", ".join(map(str, plan["pending"])), ""])
@@ -112,8 +121,9 @@ def _documents(plan, missing):
     for scene in plan["scenes"]:
         shot, start, frames = scene["shot"], scene["start"], scene["frames"]
         read.extend([f"{_cue(start)}–{_cue(start + frames)} · Shot {shot['shot_number']}", scene["narration"], ""])
+        caption_seconds = scene.get("audio_seconds", _seconds(frames))
         chunks = render.caption_chunks(scene["narration"])
-        for chunk, (a, b) in zip(chunks, render.chunk_times(chunks, _seconds(frames))):
+        for chunk, (a, b) in zip(chunks, render.chunk_times(chunks, caption_seconds)):
             if chunk and b > a:
                 caption_index += 1
                 srt.append(f"{caption_index}\n{render._clock(_seconds(start) + a)} --> {render._clock(_seconds(start) + b)}\n{chunk}\n")
@@ -172,7 +182,57 @@ def _portrait(title, scene=None, sources=()):
     return image, raw is not None
 
 
-def render_zip(plan, language: str) -> bytes:
+def _decode_take(ffmpeg: str, number: int, data: bytes, path: Path) -> bytes:
+    """Decode only supported audio containers with bounded duration and runtime."""
+    if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+        kind = "wav"
+    elif data.startswith(b"ID3") or (len(data) > 1 and data[0] == 255 and data[1] & 0xe0 == 0xe0):
+        kind = "mp3"
+    elif data[4:8] == b"ftyp":
+        kind = "mov"  # Voice Memos and other M4A recorders
+    else:
+        raise KitError(f"Shot {number}: choose a WAV, MP3 or M4A recording.")
+    path.write_bytes(data)
+    # M4A may store metadata at the end; allow seeking but disable external data references.
+    demuxer = ["-enable_drefs", "0"] if kind == "mov" else []
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe",
+             "-f", kind, *demuxer, "-i", str(path), "-map", "0:a:0", "-vn", "-sn", "-dn",
+             "-t", str(MAX_SECONDS - 4), "-ac", "1", "-ar", str(SAMPLE_RATE),
+             "-f", "s16le", "pipe:1"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise KitError(f"Shot {number}: couldn’t read the audio. Try exporting that take as WAV or MP3.") from exc
+    if not proc.stdout:
+        raise KitError(f"Shot {number}: the recording has no audio.")
+    return proc.stdout
+
+
+def _assemble_voiceover(ffmpeg: str, plan, takes: dict[int, bytes], path: Path):
+    expected = {s["shot"]["shot_number"] for s in plan["scenes"]}
+    if takes.keys() != expected:
+        raise KitError("Add exactly one recording for each selected shot.")
+    scenes, cursor = [], 0
+    with path.open("wb") as mix:
+        for scene in plan["scenes"]:
+            number = scene["shot"]["shot_number"]
+            pcm = _decode_take(ffmpeg, number, takes[number], path.with_name("take-input"))
+            frames = max(scene["frames"], (len(pcm) + BYTES_PER_FRAME - 1) // BYTES_PER_FRAME)
+            if cursor + frames + CREDIT_FRAMES > MAX_SECONDS * render.FPS:
+                raise KitError(f"With the recording for shot {number}, this export exceeds 3 minutes. "
+                               "Use a shorter take or a smaller shot range.")
+            scenes.append({**scene, "start": cursor, "frames": frames,
+                           "audio_seconds": len(pcm) / (SAMPLE_RATE * 2)})
+            mix.write(pcm)
+            mix.write(bytes(frames * BYTES_PER_FRAME - len(pcm)))
+            cursor += frames
+        mix.write(bytes(CREDIT_FRAMES * BYTES_PER_FRAME))
+    return {**plan, "scenes": scenes, "credits_start": cursor, "total": cursor + CREDIT_FRAMES, "narrated": True}
+
+
+def render_zip(plan, language: str, takes: dict[int, bytes] | None = None) -> bytes:
     status = render.toolchain_status()
     if not status["available"]:
         raise render.RenderUnavailable(status["missing"])
@@ -185,6 +245,8 @@ def render_zip(plan, language: str) -> bytes:
     missing = []
     with tempfile.TemporaryDirectory(prefix="gps-short-") as tmp:
         root = Path(tmp)
+        if takes is not None:
+            plan = _assemble_voiceover(ffmpeg, plan, takes, root / "voiceover.pcm")
         entries = [(s, s["frames"]) for s in plan["scenes"]] + [(None, CREDIT_FRAMES)]
         for i, (scene, frames) in enumerate(entries):
             image, has_visual = _portrait(plan["title"], scene, plan["sources"])
@@ -201,6 +263,13 @@ def render_zip(plan, language: str) -> bytes:
         video = root / "silent-short.mp4"
         render._run([ffmpeg, "-nostdin", "-y", "-loglevel", "error", "-f", "concat", "-safe", "1", "-i", str(concat),
                      "-c", "copy", "-movflags", "+faststart", str(video)])
+        if takes is not None:
+            narrated = root / "narrated-short.mp4"
+            render._run([ffmpeg, "-nostdin", "-y", "-loglevel", "error", "-i", str(video),
+                         "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-i", str(root / "voiceover.pcm"),
+                         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                         "-movflags", "+faststart", str(narrated)])
+            video = narrated
         read, srt, desc = _documents(plan, missing)
         result = io.BytesIO()
         with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as kit:

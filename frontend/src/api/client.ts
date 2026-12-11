@@ -433,9 +433,13 @@ export const api = {
     return res.blob();
   },
 
-  async downloadRecordingKit(projectId: string, first: number, last: number): Promise<Blob> {
+  async downloadRecordingKit(projectId: string, first: number, last: number, takes?: Record<number, File>): Promise<Blob> {
     const query = new URLSearchParams({ first_shot: String(first), last_shot: String(last) });
-    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/recording-kit?${query}`, { method: 'POST' });
+    const body = takes ? new FormData() : undefined;
+    if (body && takes) {
+      for (const [shot, file] of Object.entries(takes)) body.append(shot, file);
+    }
+    const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/production-package/recording-kit?${query}`, { method: 'POST', body });
     if (!res.ok) throw await apiError(res);
     return res.blob();
   },

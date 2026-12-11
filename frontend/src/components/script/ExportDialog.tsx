@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { NarrationScript, Project, ProjectProductionPackage } from '../../types';
+import React, { useEffect, useState } from 'react';
+import { NarrationScript, Project, ProjectProductionPackage, ProductionShot } from '../../types';
 import { api } from '../../api/client';
 import { AI_DISABLED_HINT, useFeatures } from '../../features';
 import { Alert, Dialog, plural, saveBlob } from '../ui';
@@ -10,6 +10,52 @@ interface Item { name: string; use: string; ext: string; suffix: string; get: ()
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'script';
 
+const MIB = 1024 * 1024;
+
+const VoiceoverTake: React.FC<{
+  shot: ProductionShot; file?: File; disabled: boolean; onChange: (file?: File) => void;
+}> = ({ shot, file, disabled, onChange }) => {
+  const [url, setUrl] = useState('');
+  const [seconds, setSeconds] = useState<number>();
+  useEffect(() => {
+    setSeconds(undefined);
+    if (!file) {
+      setUrl('');
+      return;
+    }
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  const budget = Math.max(1, Math.ceil((shot.duration_seconds || 0) * 30 - 1e-6) / 30);
+  const extra = seconds === undefined ? 0 : seconds - budget;
+  return (
+    <li className="py-3 space-y-2">
+      <p className="text-sm font-semibold">Shot {shot.shot_number} · {budget.toFixed(1)} s planned</p>
+      <p className="text-sm">{shot.narration}</p>
+      <label className="block text-sm">Recording for shot {shot.shot_number}
+        <input className="block mt-1 w-full text-sm" type="file"
+          accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a"
+          disabled={disabled} onChange={e => { const chosen = e.currentTarget.files?.[0]; if (chosen) onChange(chosen); e.currentTarget.value = ''; }} />
+      </label>
+      {file && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap gap-3 items-center">
+            <span className="meta break-all">{file.name}</span>
+            <button type="button" className="btn-text" disabled={disabled} aria-label={`Remove recording for shot ${shot.shot_number}`} onClick={() => onChange()}>Remove</button>
+          </div>
+          {url && file.size <= 8 * MIB && <audio key={url} className="w-full max-w-xs" controls preload="metadata" src={url}
+            aria-label={`Preview recording for shot ${shot.shot_number}`}
+            onLoadedMetadata={e => { if (Number.isFinite(e.currentTarget.duration)) setSeconds(e.currentTarget.duration); }} />}
+          {file.size > 8 * MIB && <p className="text-sm text-warn">Use a recording no larger than 8 MB.</p>}
+          {file.size === 0 && <p className="text-sm text-warn">This file is empty. Choose another recording.</p>}
+          {extra > 0.034 && <p className="text-sm text-warn">This take is {extra.toFixed(1)} s longer. The shot will extend to fit it.</p>}
+        </div>
+      )}
+    </li>
+  );
+};
+
 export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,6 +63,8 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
   const [animatic, setAnimatic] = useState(false);
   const [firstShot, setFirstShot] = useState('1');
   const [lastShot, setLastShot] = useState('');
+  const [withVoiceover, setWithVoiceover] = useState(false);
+  const [takes, setTakes] = useState<Record<number, File>>({});
   const features = useFeatures();
   const id = project.id;
 
@@ -65,9 +113,17 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
   const last = Number(lastShot || pkg?.total_shots || 0);
   const validRange = Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= (pkg?.total_shots || 0);
   const canRenderKit = tools?.available !== false && !(project.language === 'hi' && tools?.hindi_text === false);
+  const selected = validRange && last - first < 24 ? pkg?.shots.slice(first - 1, last) || [] : [];
+  const selectedTakes: Record<number, File> = {};
+  for (const { shot_number } of selected) if (takes[shot_number]) selectedTakes[shot_number] = takes[shot_number];
+  const chosen = Object.values(selectedTakes);
+  const tooLarge = chosen.reduce((sum, file) => sum + file.size, 0) > 32 * MIB;
+  const canAddVoice = selected.length > 0 && chosen.length === selected.length
+    && !tooLarge && chosen.every(file => file.size > 0 && file.size <= 8 * MIB);
   const kit: Item = {
-    name: 'YouTube recording kit', use: '', ext: 'zip', suffix: 'youtube-kit',
-    get: () => api.downloadRecordingKit(id, first, last),
+    name: withVoiceover ? 'Narrated YouTube recording kit' : 'YouTube recording kit',
+    use: '', ext: 'zip', suffix: withVoiceover ? 'narrated-youtube-kit' : 'youtube-kit',
+    get: () => api.downloadRecordingKit(id, first, last, withVoiceover ? selectedTakes : undefined),
   };
 
   return (
@@ -79,18 +135,39 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
         {pkg && pkg.total_shots > 0 && (
           <section className="space-y-3">
             <h3>YouTube recording kit</h3>
-            <p className="meta">A silent vertical MP4, timed read-aloud script, caption guide and source credits. Choose up to 3 minutes, including credits.</p>
+            <p className="meta">A vertical MP4, timed script, draft captions and source credits. Choose up to 24 shots and 3 minutes, including credits.</p>
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-sm">First shot
-                <input className="field mt-1 block w-24" type="number" min={1} max={pkg.total_shots} value={firstShot} onChange={e => setFirstShot(e.target.value)} />
+                <input className="field mt-1 block w-24" type="number" min={1} max={pkg.total_shots} value={firstShot} disabled={busy !== null} onChange={e => setFirstShot(e.target.value)} />
               </label>
               <label className="text-sm">Last shot
-                <input className="field mt-1 block w-24" type="number" min={first || 1} max={pkg.total_shots} value={lastShot === '' ? '' : lastShot} placeholder={String(pkg.total_shots)} onChange={e => setLastShot(e.target.value)} />
+                <input className="field mt-1 block w-24" type="number" min={first || 1} max={pkg.total_shots} value={lastShot === '' ? '' : lastShot} placeholder={String(pkg.total_shots)} disabled={busy !== null} onChange={e => setLastShot(e.target.value)} />
               </label>
-              <button className="btn" disabled={!validRange || !canRenderKit || busy !== null} onClick={() => run(kit, false)}>
-                {busy === kit.name ? 'Rendering…' : 'Download recording kit'}
-              </button>
             </div>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={withVoiceover} disabled={busy !== null} onChange={e => setWithVoiceover(e.target.checked)} />
+              Add my voiceover
+            </label>
+            {withVoiceover && selected.length > 0 && (
+              <div className="space-y-2">
+                <p className="meta">Add one WAV, MP3 or M4A take per shot. Trim leading silence before adding it. Longer takes extend the shot without speeding up your voice.</p>
+                <p className="meta">Recordings are used only for this export. Captions are timed from the script, not transcribed, so review them before uploading.</p>
+                <ul className="divide-y divide-line">
+                  {selected.map(shot => <VoiceoverTake key={shot.shot_number} shot={shot} file={takes[shot.shot_number]} disabled={busy !== null}
+                    onChange={file => setTakes(previous => {
+                      const next = { ...previous };
+                      if (file) next[shot.shot_number] = file;
+                      else delete next[shot.shot_number];
+                      return next;
+                    })} />)}
+                </ul>
+                <p className="meta">{chosen.length} of {selected.length} takes added. Up to 8 MB per take, 32 MB total.</p>
+                {tooLarge && <p className="text-sm text-warn">These recordings exceed 32 MB total. Use smaller files or select fewer shots.</p>}
+              </div>
+            )}
+            <button className="btn" disabled={!selected.length || !canRenderKit || busy !== null || (withVoiceover && !canAddVoice)} onClick={() => run(kit, false)}>
+              {busy === kit.name ? 'Rendering…' : withVoiceover ? 'Download narrated kit' : 'Download recording kit'}
+            </button>
             {!canRenderKit && <p className="meta">Recording kits need the server’s video and language rendering tools.</p>}
           </section>
         )}
