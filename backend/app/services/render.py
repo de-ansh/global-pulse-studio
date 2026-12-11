@@ -34,8 +34,11 @@ WIDTH = 1920
 HEIGHT = 1080
 FPS = 30
 PAUSE_SECONDS = 0.4  # breath after each narrated line
-TITLE_SECONDS = 4.0
-END_SECONDS = 6.0
+TITLE_SECONDS = 2.6
+TITLE_FADE_SECONDS = 0.24
+END_MAX_SECONDS = 6.0
+END_MIN_SECONDS = 2.6
+SOURCE_ROWS = 8
 ZOOM = 0.035  # restrained push-in; locator maps stay still
 SAMPLE_RATE = 24000  # Gemini TTS output; silence is written at the same rate
 
@@ -319,8 +322,19 @@ def _overlay(shot: Dict[str, Any], caption: str, labels: Dict[str, str], credit:
     return layer
 
 
-def _title_card(package: Dict[str, Any], labels: Dict[str, str]):
-    from PIL import Image, ImageDraw
+def _opening_art(shots: List[Dict[str, Any]]):
+    """Choose staged artwork only from the scenes in this render."""
+    for shot in shots:
+        asset = shot.get("media_asset") or {}
+        path = asset.get("file_path")
+        if path and (image := _cover(Path(path))) is not None:
+            credit = str(asset.get("source_credit") or "")
+            return image, credit
+    return None, ""
+
+
+def _title_card(package: Dict[str, Any], labels: Dict[str, str], art=None, credit: str = ""):
+    from PIL import Image, ImageDraw, ImageOps
 
     img = Image.new("RGB", (WIDTH, HEIGHT), GRAPHITE)
     draw = ImageDraw.Draw(img)
@@ -328,14 +342,28 @@ def _title_card(package: Dict[str, Any], labels: Dict[str, str]):
     draw.text((MARGIN + 67, 103), "Global Pulse Studio", font=_font(32, True), fill=INK, anchor="lt")
     draw.line((MARGIN, 190, WIDTH - MARGIN, 190), fill=(77, 85, 79), width=2)
     title = package.get("title") or "Global Pulse Studio"
-    size = 118
-    while size > 76 and len(_wrap_text(title, _font(size, True), 1590)) > 3:
-        size -= 7
-    title_lines = _limited_lines(title, size, 1590, 3, bold=True)
-    bottom = _lines(draw, title_lines, MARGIN, 278, size, INK, bold=True, step=int(size * 1.18))
+    width, size, min_size = (776, 108, 58) if art is not None else (1590, 118, 76)
+    while size > min_size and len(_wrap_text(title, _font(size, True), width)) > 3:
+        size = max(min_size, size - 7)
+    title_lines = _limited_lines(title, size, width, 3, bold=True)
+    bottom = _lines(draw, title_lines, MARGIN, 278, size, INK, bold=True, step=int(size * 1.15))
     if package.get("logline"):
-        tagline = _limited_lines(package["logline"], 38, 1440, 3)
-        _lines(draw, tagline, MARGIN, bottom + 40, 38, MUTED, step=54)
+        tagline = _limited_lines(package["logline"], 37, width, 2)
+        _lines(draw, tagline, MARGIN, bottom + 37, 37, MUTED, step=51)
+    if art is not None:
+        right, panel_width, panel_height = WIDTH - MARGIN, 848, 590
+        left, top = right - panel_width, 258
+        draw.rectangle((left - 1, top - 1, right, top + panel_height), fill=(81, 88, 82))
+        draw.rectangle((left, top, right - 1, top + panel_height - 1), fill=BLACK)
+        if credit.startswith(MAP_CREDIT):
+            # Preserve the complete title, legend and places. Cropping a map would change its meaning.
+            image = ImageOps.contain(art, (panel_width, panel_height), Image.Resampling.LANCZOS)
+        else:
+            image = ImageOps.fit(art, (panel_width, panel_height), Image.Resampling.LANCZOS)
+        img.paste(image, (left + (panel_width - image.width) // 2, top + (panel_height - image.height) // 2))
+        if credit:
+            draw.text((left, top + panel_height + 21), _fit(credit, _font(25), panel_width),
+                      font=_font(25), fill=MUTED, anchor="lt")
     draw.line((MARGIN, HEIGHT - 133, WIDTH - MARGIN, HEIGHT - 133), fill=(77, 85, 79), width=2)
     draw.text((MARGIN, HEIGHT - 91), labels["draft"], font=_font(28, True), fill=MUTED, anchor="lt")
     draw.text((WIDTH - MARGIN, HEIGHT - 91), date.today().isoformat(), font=_font(26), fill=MUTED, anchor="rt")
@@ -359,7 +387,7 @@ def _end_card(shots: List[Dict[str, Any]], labels: Dict[str, str]):
     draw = ImageDraw.Draw(img)
     draw.rectangle((MARGIN, 101, MARGIN + 46, 107), fill=PRINT_ACCENT)
     draw.text((MARGIN, 148), labels["sources"], font=_font(86, True), fill=PRINT, anchor="lt")
-    sources, shown = cited_sources(shots), 8
+    sources, shown = cited_sources(shots), SOURCE_ROWS
     if not sources:
         draw.text((MARGIN, 300), labels["none"], font=_font(39), fill=PRINT_MUTED, anchor="lt")
     for index, source in enumerate(sources[:shown], 1):
@@ -408,7 +436,9 @@ def plan_segments(
         img.save(path, format="PNG")
         return path
 
-    segments = [{"kind": "title", "frames": _frames(TITLE_SECONDS), "background": still("title.png", _title_card(package, labels)), "zoom": False, "overlays": [], "captions": []}]
+    art, credit = _opening_art(shots)
+    title_card = _title_card(package, labels, art, credit)
+    segments = [{"kind": "title", "frames": _frames(TITLE_SECONDS), "background": still("title.png", title_card), "zoom": False, "overlays": [], "captions": []}]
     for shot in shots:
         n = int(shot.get("shot_number") or 0)
         audio = (beat_audio or {}).get(n)
@@ -426,7 +456,9 @@ def plan_segments(
             "background": still(f"shot-{n:03d}.png", bg), "zoom": zoom, "overlays": overlays,
             "captions": [(c, s, e) for c, (s, e) in zip(chunks, times) if c],
         })
-    segments.append({"kind": "end", "frames": _frames(END_SECONDS), "background": still("end.png", _end_card(shots, labels)), "zoom": False, "overlays": [], "captions": []})
+    # The sources slate should hold long enough to read, without six seconds of blank space for one source.
+    source_seconds = min(END_MAX_SECONDS, END_MIN_SECONDS + 0.46 * max(0, len(cited_sources(shots)) - 1))
+    segments.append({"kind": "end", "frames": _frames(source_seconds), "background": still("end.png", _end_card(shots, labels)), "zoom": False, "overlays": [], "captions": []})
     return segments
 
 
@@ -452,7 +484,8 @@ def _encode_segment(ffmpeg: str, seg: Dict[str, Any], out: Path) -> None:
     for i, (_, start, end) in enumerate(seg["overlays"]):
         when = f"gte(t,{start:.3f})" + (f"*lt(t,{end:.3f})" if end is not None else "")
         graph += f";[b{i}][{i + 1}]overlay=enable='{when}'[b{i + 1}]"
-    graph += f";[b{len(seg['overlays'])}]format=yuv420p[v]"
+    fade = f"fade=t=in:st=0:d={TITLE_FADE_SECONDS}:color=0x181b1a," if seg["kind"] == "title" else ""
+    graph += f";[b{len(seg['overlays'])}]{fade}format=yuv420p[v]"
     cmd += [
         "-filter_complex", graph, "-map", "[v]", "-frames:v", str(seg["frames"]), "-r", str(FPS),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", str(out),
