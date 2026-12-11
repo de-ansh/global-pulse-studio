@@ -12,12 +12,9 @@ import math
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from app.services.render import HEIGHT, WIDTH, _font as _video_font
+from app.services.render import ACCENT as AMBER, GRAPHITE, HEIGHT, INK as TEXT, MUTED, WIDTH, _fit, _font as _video_font
 
-ACCENT = (34, 211, 238)
-AMBER = (251, 191, 36)
-MUTED = (148, 163, 184)
-TEXT = (241, 245, 249)
+ACCENT = (166, 208, 191)
 
 
 def _font(role: str, size: int):
@@ -26,10 +23,10 @@ def _font(role: str, size: int):
 LAND_PATH = Path(__file__).resolve().parent.parent / "data" / "ne_110m_land.geojson"
 CREDIT = "Basemap: Natural Earth (public domain)"
 
-SEA = (8, 13, 30)
-LAND = (39, 52, 74)
-COAST = (71, 85, 105)       # slate-600
-HALO = (2, 6, 23)          # slate-950
+SEA = (32, 55, 57)
+LAND = (111, 126, 112)
+COAST = (158, 166, 147)
+HALO = GRAPHITE          # slate-950
 TITLE_BAND = 120
 FOOTER = 80
 
@@ -188,7 +185,10 @@ def render_map(title: str, chokepoints: List[str], actors: List[str]) -> bytes:
 
     # Title band and credit.
     draw.rectangle([0, 0, WIDTH, TITLE_BAND], fill=HALO)
-    draw.text((60, 34), title[:90], font=_font("bold", 48), fill=TEXT)
+    draw.rectangle((0, HEIGHT - FOOTER, WIDTH, HEIGHT), fill=HALO)
+    draw.rectangle((60, 54, 93, 58), fill=AMBER)
+    title_font = _font("bold", 48)
+    draw.text((113, 38), _fit(title, title_font, WIDTH - 173), font=title_font, fill=TEXT, anchor="lt")
     small = _font("regular", 22)
     draw.text((WIDTH - 60, HEIGHT - 30), CREDIT, font=small, fill=MUTED, anchor="rs", stroke_width=3, stroke_fill=HALO)
     legend_y = HEIGHT - 52

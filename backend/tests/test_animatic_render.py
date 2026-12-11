@@ -368,3 +368,29 @@ async def test_animatic_endpoint_with_tts_audio(client: AsyncClient, db_session)
         assert tts.call_count == 2  # one call per line that made the timeline
         assert (await client.get(f"/api/projects/{pid}/production-package/animatic?with_audio=true")).status_code == 200
         assert tts.call_count == 2  # unchanged lines come from the cache
+
+
+def test_documentary_captions_leave_uncaptioned_artwork_visible():
+    shot = {"act_index": 2, "act_title": "Rush hour", "citations": []}
+    overlay = render._overlay(shot, "Short caption.", render.LABELS["en"], "Illustration • sample")
+    assert overlay.getpixel((render.WIDTH // 2, render.HEIGHT - 150))[3] > 200
+    assert overlay.getpixel((200, render.HEIGHT - 150))[3] == 0
+    assert overlay.getpixel((render.WIDTH // 2, render.HEIGHT // 2))[3] == 0
+    credit = overlay.crop((render.MARGIN - 4, 1010, 900, 1070))
+    assert credit.getchannel("A").getbbox() is not None
+
+
+def test_staged_maps_keep_their_own_chrome_and_do_not_zoom(tmp_path):
+    pkg = build_production_package(_sample_script())
+    image = tmp_path / "map.png"
+    Image.new("RGB", (1920, 1080), "#375251").save(image)
+    pkg["shots"][0]["media_asset"] = {"file_path": str(image), "source_credit": render.MAP_CREDIT}
+    segments = render.plan_segments(pkg, tmp_path)
+    assert not segments[1]["zoom"]
+    with Image.open(segments[1]["overlays"][0][0]) as overlay:
+        assert overlay.crop((0, 0, 1920, 110)).getchannel("A").getbbox() is None
+    pkg["shots"][0]["media_asset"]["source_credit"] = "AI-generated illustration, not real footage"
+    segments = render.plan_segments(pkg, tmp_path)
+    assert segments[1]["zoom"]
+    with Image.open(segments[1]["overlays"][0][0]) as overlay:
+        assert overlay.crop((render.MARGIN - 4, 1010, 1000, 1070)).getchannel("A").getbbox() is not None
