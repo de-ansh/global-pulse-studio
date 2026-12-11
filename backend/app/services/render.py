@@ -36,14 +36,20 @@ FPS = 30
 PAUSE_SECONDS = 0.4  # breath after each narrated line
 TITLE_SECONDS = 4.0
 END_SECONDS = 6.0
-ZOOM = 0.06  # images grow 6% over a line
+ZOOM = 0.035  # restrained push-in; locator maps stay still
 SAMPLE_RATE = 24000  # Gemini TTS output; silence is written at the same rate
 
-NAVY = (16, 35, 59)
-INK = (255, 255, 255)
-MUTED = (176, 192, 210)
-BAND = (8, 17, 29, 205)
-PILL = (8, 17, 29, 170)
+GRAPHITE = (24, 27, 26)
+BLACK = (14, 16, 15)
+INK = (249, 247, 239)
+MUTED = (189, 196, 189)
+PAPER = (237, 234, 224)
+PRINT = (29, 33, 31)
+PRINT_MUTED = (73, 80, 75)
+RULE = (182, 184, 174)
+ACCENT = (243, 137, 91)
+PRINT_ACCENT = (160, 67, 40)
+MARGIN = 108
 
 MAP_CREDIT = "Basemap: Natural Earth"  # geomap.CREDIT starts with this
 FONT_FILE = Path(__file__).resolve().parent.parent / "data" / "fonts" / "NotoSansDevanagari.ttf"
@@ -52,10 +58,12 @@ LABELS = {
     "en": {
         "act": "Act {n}", "visual": "Visual needed", "draft": "Draft rough cut", "sources": "Sources",
         "more": "+{n} more in the source sheet", "state": "state media", "facts": "Fact list",
+        "none": "No sources attached to these scenes",
     },
     "hi": {
         "act": "अंक {n}", "visual": "दृश्य चाहिए", "draft": "ड्राफ़्ट रफ़ कट", "sources": "स्रोत",
         "more": "+{n} और, सोर्स शीट में", "state": "सरकारी मीडिया", "facts": "तथ्य सूची",
+        "none": "इन दृश्यों के लिए कोई स्रोत नहीं जोड़ा गया है",
     },
 }
 
@@ -177,8 +185,8 @@ def _citation_label(citation: Dict[str, Any]) -> str:
     return label
 
 
-CAPTION_SIZE = 50
-CAPTION_WIDTH = 1640
+CAPTION_SIZE = 48
+CAPTION_WIDTH = 1380
 CAPTION_LINES = 2
 
 
@@ -210,11 +218,11 @@ def chunk_times(chunks: List[str], duration: float) -> List[Tuple[float, float]]
 
 def _cover(path: Path):
     """The image scaled and centre-cropped to fill the frame, or None if it cannot be read."""
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     try:
         with Image.open(path) as raw:
-            img = raw.convert("RGB")
+            img = ImageOps.exif_transpose(raw).convert("RGB")
     except Exception:
         return None
     scale = max(WIDTH / img.width, HEIGHT / img.height)
@@ -223,39 +231,47 @@ def _cover(path: Path):
     return img.crop((left, top, left + WIDTH, top + HEIGHT))
 
 
-def _center(draw, lines: List[str], font, y: int, fill, gap: float = 1.35) -> int:
+def _lines(draw, lines: List[str], x: int, y: int, size: int, fill, *, bold: bool = False, step: int) -> int:
+    font = _font(size, bold=bold)
     for line in lines:
-        draw.text(((WIDTH - font.getlength(line)) / 2, y), line, font=font, fill=fill)
-        y += int(font.size * gap)
+        draw.text((x, y), line, font=font, fill=fill, anchor="lt")
+        y += step
     return y
 
 
+def _limited_lines(text: str, size: int, width: int, count: int, *, bold: bool = False) -> List[str]:
+    font = _font(size, bold=bold)
+    lines = _wrap_text(text, font, width)
+    if len(lines) > count:
+        lines = lines[:count - 1] + [lines[count - 1] + "…"]
+    return [_fit(line, font, width) for line in lines]
+
+
 def _background(shot: Dict[str, Any], labels: Dict[str, str]):
-    """The staged image, or a navy card with the B-roll cue so the editor sees what is missing. Returns (image, zoom)."""
+    """Return the artwork, whether to move it, and whether it already has map graphics."""
     from PIL import Image, ImageDraw
 
     asset = shot.get("media_asset") or {}
     if asset.get("file_path") and Path(asset["file_path"]).is_file():
         img = _cover(Path(asset["file_path"]))
         if img is not None:
-            return img, True
-    img = Image.new("RGB", (WIDTH, HEIGHT), NAVY)
+            own_chrome = str(asset.get("source_credit") or "").startswith(MAP_CREDIT)
+            return img, not own_chrome, own_chrome
+    img = Image.new("RGB", (WIDTH, HEIGHT), GRAPHITE)
     draw = ImageDraw.Draw(img)
-    cue = _wrap_text(shot.get("broll") or "", _font(42), 1400)[:3]
-    y = 300 if cue != [""] else 400
-    y = _center(draw, [labels["visual"]], _font(34, bold=True), y, MUTED, gap=1.8)
-    _center(draw, cue, _font(42), y, INK)
-    return img, False
+    draw.line((MARGIN, 312, WIDTH - MARGIN, 312), fill=(81, 88, 82), width=2)
+    draw.text((MARGIN, 358), labels["visual"], font=_font(32, bold=True), fill=ACCENT, anchor="lt")
+    cue = _limited_lines(shot.get("broll") or "", 56, 1440, 3)
+    _lines(draw, cue, MARGIN, 438, 56, INK, step=79)
+    number = f"{int(shot.get('shot_number') or 0):02d}"
+    draw.text((WIDTH - MARGIN, 358), number, font=_font(31), fill=MUTED, anchor="rt")
+    return img, False, False
 
 
-def _pill(draw, xy: Tuple[int, int], text: str, *, right: bool = False) -> None:
-    font = _font(28)
-    width = int(font.getlength(text)) + 36
-    x, y = xy
-    if right:
-        x -= width
-    draw.rounded_rectangle((x, y, x + width, y + 52), radius=8, fill=PILL)
-    draw.text((x + 18, y + 8), text, font=font, fill=INK)
+def _edge_label(draw, xy: Tuple[int, int], text: str, *, right: bool = False, size: int = 29) -> None:
+    font = _font(size, bold=True)
+    draw.text(xy, text, font=font, fill=INK, anchor="rt" if right else "lt",
+              stroke_width=3, stroke_fill=BLACK)
 
 
 def _sources_label(shot: Dict[str, Any], labels: Dict[str, str]) -> str:
@@ -272,45 +288,57 @@ def _sources_label(shot: Dict[str, Any], labels: Dict[str, str]) -> str:
 
 
 def _overlay(shot: Dict[str, Any], caption: str, labels: Dict[str, str], credit: Optional[str] = None, act_label: bool = True):
-    """Transparent layer for one caption: act and sources at the top, the caption band at the bottom."""
+    """Hold subtitles close to the words and keep labels clear of staged artwork."""
     from PIL import Image, ImageDraw
 
     layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    act = labels["act"].format(n=shot.get("act_index") or 1)
-    title = (shot.get("act_title") or "").strip()
-    if title:
-        # Outlines usually name acts "Act I: ..." already.
-        act = title if re.match(r"(act|अंक)\b", title, re.IGNORECASE) else f"{act} · {title}"
-    if act_label:
-        _pill(draw, (60, 50), _fit(act, _font(28), 820))
-    sources = _sources_label(shot, labels)
-    if sources:
-        _pill(draw, (WIDTH - 60, 50), _fit(f"{labels['sources']}: {sources}", _font(28), 820), right=True)
-    lines = caption.split("\n") if caption else []
-    if lines:
+    if act_label:  # maps already have title, legend and credit in the artwork
+        act = labels["act"].format(n=shot.get("act_index") or 1)
+        title = (shot.get("act_title") or "").strip()
+        if title:
+            act = title if re.match(r"(act|अंक)\b", title, re.IGNORECASE) else f"{act} · {title}"
+        draw.rectangle((MARGIN, 61, MARGIN + 28, 64), fill=ACCENT)
+        _edge_label(draw, (MARGIN + 44, 48), _fit(act, _font(29, True), 745))
+        sources = _sources_label(shot, labels)
+        if sources:
+            _edge_label(draw, (WIDTH - MARGIN, 48), _fit(sources, _font(29, True), 780), right=True)
+    if caption:
         font = _font(CAPTION_SIZE)
-        step = int(CAPTION_SIZE * 1.45)
-        top = HEIGHT - 70 - len(lines) * step - 36
-        draw.rounded_rectangle((100, top, WIDTH - 100, HEIGHT - 70), radius=10, fill=BAND)
-        _center(draw, lines, font, top + 22, INK, gap=1.45)
+        lines = caption.split("\n")
+        y = HEIGHT - 141 - (len(lines) - 1) * 62
+        for line in lines:
+            line = _fit(line, font, CAPTION_WIDTH)
+            half = math.ceil(font.getlength(line) / 2)
+            draw.rounded_rectangle((WIDTH // 2 - half - 24, y - 10, WIDTH // 2 + half + 24, y + 51),
+                                   radius=7, fill=(*BLACK, 231))
+            draw.text((WIDTH // 2, y), line, font=font, fill=INK, anchor="mt")
+            y += 62
     if credit:
-        draw.text((WIDTH - 100, HEIGHT - 24), _fit(credit, _font(24), 900), font=_font(24), fill=INK, anchor="rs", stroke_width=2, stroke_fill=NAVY)
+        _edge_label(draw, (MARGIN, HEIGHT - 57), _fit(credit, _font(25, True), 1540), size=25)
     return layer
 
 
 def _title_card(package: Dict[str, Any], labels: Dict[str, str]):
     from PIL import Image, ImageDraw
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), NAVY)
+    img = Image.new("RGB", (WIDTH, HEIGHT), GRAPHITE)
     draw = ImageDraw.Draw(img)
-    title = _wrap_text(package.get("title") or "", _font(76, bold=True), 1600)[:3]
-    logline = _wrap_text(package.get("logline") or "", _font(40), 1400)[:3] if package.get("logline") else []
-    height = len(title) * int(76 * 1.3) + (40 + len(logline) * int(40 * 1.4) if logline else 0)
-    y = _center(draw, title, _font(76, bold=True), (HEIGHT - height) // 2, INK, gap=1.3)
-    if logline:
-        _center(draw, logline, _font(40), y + 40, MUTED, gap=1.4)
-    draw.text((100, HEIGHT - 110), f"{labels['draft']} · {date.today().isoformat()}", font=_font(28), fill=MUTED)
+    draw.rectangle((MARGIN, 114, MARGIN + 46, 120), fill=ACCENT)
+    draw.text((MARGIN + 67, 103), "Global Pulse Studio", font=_font(32, True), fill=INK, anchor="lt")
+    draw.line((MARGIN, 190, WIDTH - MARGIN, 190), fill=(77, 85, 79), width=2)
+    title = package.get("title") or "Global Pulse Studio"
+    size = 118
+    while size > 76 and len(_wrap_text(title, _font(size, True), 1590)) > 3:
+        size -= 7
+    title_lines = _limited_lines(title, size, 1590, 3, bold=True)
+    bottom = _lines(draw, title_lines, MARGIN, 278, size, INK, bold=True, step=int(size * 1.18))
+    if package.get("logline"):
+        tagline = _limited_lines(package["logline"], 38, 1440, 3)
+        _lines(draw, tagline, MARGIN, bottom + 40, 38, MUTED, step=54)
+    draw.line((MARGIN, HEIGHT - 133, WIDTH - MARGIN, HEIGHT - 133), fill=(77, 85, 79), width=2)
+    draw.text((MARGIN, HEIGHT - 91), labels["draft"], font=_font(28, True), fill=MUTED, anchor="lt")
+    draw.text((WIDTH - MARGIN, HEIGHT - 91), date.today().isoformat(), font=_font(26), fill=MUTED, anchor="rt")
     return img
 
 
@@ -327,22 +355,28 @@ def cited_sources(shots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _end_card(shots: List[Dict[str, Any]], labels: Dict[str, str]):
     from PIL import Image, ImageDraw
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), NAVY)
+    img = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
     draw = ImageDraw.Draw(img)
-    draw.text((140, 110), labels["sources"], font=_font(56, bold=True), fill=INK)
-    sources, shown = cited_sources(shots), 12
-    y, font = 220, _font(32)
-    for c in sources[:shown]:
-        if c.get("kind") == "claim":
-            line = f"{labels['facts']}: {c.get('text') or c['id']}"
+    draw.rectangle((MARGIN, 101, MARGIN + 46, 107), fill=PRINT_ACCENT)
+    draw.text((MARGIN, 148), labels["sources"], font=_font(86, True), fill=PRINT, anchor="lt")
+    sources, shown = cited_sources(shots), 8
+    if not sources:
+        draw.text((MARGIN, 300), labels["none"], font=_font(39), fill=PRINT_MUTED, anchor="lt")
+    for index, source in enumerate(sources[:shown], 1):
+        y = 286 + (index - 1) * 76
+        draw.line((MARGIN, y, WIDTH - MARGIN, y), fill=RULE, width=2)
+        draw.text((MARGIN, y + 24), f"{index:02d}", font=_font(25, True), fill=PRINT_ACCENT, anchor="lt")
+        if source.get("kind") == "claim":
+            line = f"{labels['facts']}: {source.get('text') or source['id']}"
         else:
-            line = f"{c.get('outlet') or c['id']} — {c.get('title') or ''}".rstrip(" —")
-            if c.get("governance_type") == "state_controlled":
-                line += f" ({labels['state']})"
-        draw.text((140, y), _fit(line, font, 1640), font=font, fill=INK)
-        y += 56
+            name = source.get("outlet") or source["id"]
+            if source.get("governance_type") == "state_controlled":
+                name += f" ({labels['state']})"
+            line = f"{name} · {source['title']}" if source.get("title") else name
+        draw.text((MARGIN + 70, y + 23), _fit(line, _font(32), 1620), font=_font(32), fill=PRINT, anchor="lt")
     if len(sources) > shown:
-        draw.text((140, y + 10), labels["more"].format(n=len(sources) - shown), font=font, fill=MUTED)
+        draw.text((MARGIN, HEIGHT - 116), labels["more"].format(n=len(sources) - shown),
+                  font=_font(29), fill=PRINT_MUTED, anchor="lt")
     return img
 
 
@@ -379,12 +413,8 @@ def plan_segments(
         n = int(shot.get("shot_number") or 0)
         audio = (beat_audio or {}).get(n)
         frames = _frames(wav_seconds(audio) + PAUSE_SECONDS) if audio else _frames(float(shot["duration_seconds"]))
-        bg, zoom = _background(shot, labels)
+        bg, zoom, own_chrome = _background(shot, labels)
         credit = ((shot.get("media_asset") or {}).get("source_credit") or None) if zoom else None
-        # Generated locator maps carry their own title (top left) and credit, so ours would cover them.
-        own_chrome = bool(credit and credit.startswith(MAP_CREDIT))
-        if own_chrome:
-            credit = None
         chunks = caption_chunks(shot.get("narration") or "")
         # Captions follow the voice, not the pause after it.
         times = chunk_times(chunks, wav_seconds(audio) if audio else frames / FPS)
