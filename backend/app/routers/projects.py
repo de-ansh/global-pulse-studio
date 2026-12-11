@@ -14,6 +14,9 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
+from starlette.datastructures import UploadFile as FormUpload
+from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.requests import ClientDisconnect
 from sqlalchemy import select, delete, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
@@ -1757,14 +1760,64 @@ async def get_production_package(project_id: str, voice: Optional[str] = None, d
 _recording_kit_lock = asyncio.Lock()
 
 
+async def _read_voiceover(request: Request, plan) -> dict[int, bytes] | None:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "multipart/form-data":
+        return None
+
+    # Limit the complete upload even for requests without Content-Length.
+    received = 0
+    max_body = recording_kit.MAX_UPLOAD_BYTES + 64 * 1024
+
+    async def bounded_stream():
+        nonlocal received
+        stream = request.stream()
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + 120
+        while True:
+            try:
+                chunk = await asyncio.wait_for(anext(stream), deadline - clock())
+            except StopAsyncIteration:
+                return
+            except (asyncio.TimeoutError, ClientDisconnect) as exc:
+                raise MultiPartException("Voiceover upload was interrupted. Try again.") from exc
+            received += len(chunk)
+            if received > max_body:
+                raise MultiPartException("Voiceover uploads can total up to 32 MB.")
+            yield chunk
+
+    expected = {str(s["shot"]["shot_number"]) for s in plan["scenes"]}
+    try:
+        form = await MultiPartParser(request.headers, bounded_stream(), max_files=len(expected), max_fields=0).parse()
+    except MultiPartException as exc:
+        code = 413 if received > max_body else 422
+        raise HTTPException(status_code=code, detail=exc.message) from exc
+    try:
+        entries = form.multi_items()
+        if len(entries) != len(expected) or {key for key, _ in entries} != expected:
+            raise HTTPException(status_code=422, detail="Add exactly one recording for each selected shot.")
+        takes = {}
+        for key, upload in entries:
+            if not isinstance(upload, FormUpload) or not upload.size:
+                raise HTTPException(status_code=422, detail=f"Shot {key}: choose a non-empty recording.")
+            if upload.size > recording_kit.MAX_TAKE_BYTES:
+                raise HTTPException(status_code=413, detail=f"Shot {key}: the recording must be 8 MB or smaller.")
+            takes[int(key)] = await upload.read()
+        if sum(map(len, takes.values())) > recording_kit.MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Voiceover uploads can total up to 32 MB.")
+        return takes
+    finally:
+        await form.close()
+
+
 @router.post("/{project_id}/production-package/recording-kit")
 async def download_recording_kit(
     project_id: str,
+    request: Request,
     first_shot: int = Query(1, ge=1),
     last_shot: Optional[int] = Query(None, ge=1),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a silent YouTube Short and matching voice cues. Does not upload or generate narration."""
+    """Create a silent or narrated Short. Uploaded takes are not stored on the project."""
     project = await _get_scripted_project_or_404(db, project_id)
     language, filename = project.language or "en", f"{project.working_slug}-youtube-kit.zip"
     package = production.build_production_package(project.script, assets=project.media_assets)
@@ -1775,7 +1828,12 @@ async def download_recording_kit(
     if _recording_kit_lock.locked():
         raise HTTPException(status_code=429, detail="Another recording kit is rendering. Try again when it finishes.")
     await _recording_kit_lock.acquire()
-    task = asyncio.create_task(asyncio.to_thread(recording_kit.render_zip, plan, language))
+    try:
+        takes = await _read_voiceover(request, plan)
+        task = asyncio.create_task(asyncio.to_thread(recording_kit.render_zip, plan, language, takes))
+    except BaseException:
+        _recording_kit_lock.release()
+        raise
     # The encoder keeps running if this download is cancelled; hold the slot until it really stops.
     def release_slot(finished):
         _recording_kit_lock.release()
@@ -1785,11 +1843,15 @@ async def download_recording_kit(
     task.add_done_callback(release_slot)
     try:
         result = await asyncio.shield(task)
+    except recording_kit.KitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except render.RenderUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"Recording kits need {', '.join(exc.missing)}. {render.INSTALL_HINT}")
     except render.RenderFailed as exc:
         logger.warning("Recording kit encode failed: %s", exc.log)
         raise HTTPException(status_code=500, detail="Could not render the recording kit. Try a shorter selection or check the server log.")
+    if takes is not None:
+        filename = f"{project.working_slug}-narrated-youtube-kit.zip"
     return Response(content=result, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
     })
