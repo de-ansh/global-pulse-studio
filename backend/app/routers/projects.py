@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status, File, UploadFile, Form
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status, File, UploadFile, Form
 from fastapi.responses import PlainTextResponse, Response, FileResponse
 from sqlalchemy import select, delete, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +54,7 @@ from app.schemas.project import (
     MediaVerificationRequest,
     MediaVerificationResponse,
 )
-from app.services import details, watch, gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap
+from app.services import details, watch, gemini, scriptwriter, sourcefinder, verifier, multimedia, pdf_generator, production, render, nle_export, geomap, recording_kit
 from app.services.clusterer import tokenize_title
 from app.services.fulltext import ensure_full_text, fetch_page_text, web_client
 from app.schemas.event import FactCheckResponse
@@ -1752,6 +1752,47 @@ async def get_production_package(project_id: str, voice: Optional[str] = None, d
     return production.build_production_package(
         project.script, voice=voice or settings.GEMINI_TTS_VOICE or None, assets=project.media_assets
     )
+
+
+_recording_kit_lock = asyncio.Lock()
+
+
+@router.post("/{project_id}/production-package/recording-kit")
+async def download_recording_kit(
+    project_id: str,
+    first_shot: int = Query(1, ge=1),
+    last_shot: Optional[int] = Query(None, ge=1),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a silent YouTube Short and matching voice cues. Does not upload or generate narration."""
+    project = await _get_scripted_project_or_404(db, project_id)
+    language, filename = project.language or "en", f"{project.working_slug}-youtube-kit.zip"
+    package = production.build_production_package(project.script, assets=project.media_assets)
+    try:
+        plan = recording_kit.make_plan(package, project.script.content, first_shot, last_shot)
+    except recording_kit.KitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if _recording_kit_lock.locked():
+        raise HTTPException(status_code=429, detail="Another recording kit is rendering. Try again when it finishes.")
+    await _recording_kit_lock.acquire()
+    task = asyncio.create_task(asyncio.to_thread(recording_kit.render_zip, plan, language))
+    # The encoder keeps running if this download is cancelled; hold the slot until it really stops.
+    def release_slot(finished):
+        _recording_kit_lock.release()
+        if not finished.cancelled():
+            finished.exception()
+
+    task.add_done_callback(release_slot)
+    try:
+        result = await asyncio.shield(task)
+    except render.RenderUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"Recording kits need {', '.join(exc.missing)}. {render.INSTALL_HINT}")
+    except render.RenderFailed as exc:
+        logger.warning("Recording kit encode failed: %s", exc.log)
+        raise HTTPException(status_code=500, detail="Could not render the recording kit. Try a shorter selection or check the server log.")
+    return Response(content=result, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
+    })
 
 
 @router.get("/{project_id}/production-package/shotlist")

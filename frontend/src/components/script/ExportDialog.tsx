@@ -15,6 +15,8 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [animatic, setAnimatic] = useState(false);
+  const [firstShot, setFirstShot] = useState('1');
+  const [lastShot, setLastShot] = useState('');
   const features = useFeatures();
   const id = project.id;
 
@@ -59,6 +61,14 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
     </li>
   );
   const tools = pkg?.render_toolchain;
+  const first = Number(firstShot);
+  const last = Number(lastShot || pkg?.total_shots || 0);
+  const validRange = Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= (pkg?.total_shots || 0);
+  const canRenderKit = tools?.available !== false && !(project.language === 'hi' && tools?.hindi_text === false);
+  const kit: Item = {
+    name: 'YouTube recording kit', use: '', ext: 'zip', suffix: 'youtube-kit',
+    get: () => api.downloadRecordingKit(id, first, last),
+  };
 
   return (
     <Dialog title="Export" onClose={onClose}>
@@ -66,6 +76,24 @@ export const ExportDialog: React.FC<Props> = ({ project, script, pkg, onClose })
         {error && <Alert>{error}</Alert>}
         <p role="status" className="text-sm text-ok">{done}</p>
         <section><h3>Documents</h3><ul className="divide-y divide-line">{documents.map(row)}</ul></section>
+        {pkg && pkg.total_shots > 0 && (
+          <section className="space-y-3">
+            <h3>YouTube recording kit</h3>
+            <p className="meta">A silent vertical MP4, timed read-aloud script, caption guide and source credits. Choose up to 3 minutes, including credits.</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">First shot
+                <input className="field mt-1 block w-24" type="number" min={1} max={pkg.total_shots} value={firstShot} onChange={e => setFirstShot(e.target.value)} />
+              </label>
+              <label className="text-sm">Last shot
+                <input className="field mt-1 block w-24" type="number" min={first || 1} max={pkg.total_shots} value={lastShot === '' ? '' : lastShot} placeholder={String(pkg.total_shots)} onChange={e => setLastShot(e.target.value)} />
+              </label>
+              <button className="btn" disabled={!validRange || !canRenderKit || busy !== null} onClick={() => run(kit, false)}>
+                {busy === kit.name ? 'Rendering…' : 'Download recording kit'}
+              </button>
+            </div>
+            {!canRenderKit && <p className="meta">Recording kits need the server’s video and language rendering tools.</p>}
+          </section>
+        )}
         <section>
           <h3>Production</h3>
           {!pkg ? (
