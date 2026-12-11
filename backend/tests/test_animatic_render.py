@@ -152,7 +152,7 @@ def test_lines_last_as_long_as_their_voice_and_captions_follow_it():
     total_frames = sum(s["frames"] for s in segments)
     assert render.wav_seconds(track) == pytest.approx(total_frames / 30, abs=1e-3)  # audio and video stay in step
     srt = render.subtitles(segments)
-    assert srt.startswith("1\n00:00:04,000 --> ")  # first caption starts after the 4-second title card
+    assert srt.startswith(f"1\n{render._clock(render.TITLE_SECONDS)} --> ")  # first caption follows the opener
 
 
 def test_captions_split_long_lines_at_sentences_and_keep_hindi_stops():
@@ -204,7 +204,7 @@ def test_render_animatic_with_audio_track():
     result = render.render_animatic(pkg, beat_audio={1: _dummy_wav(2.0), 3: _dummy_wav(1.0)})
     assert result["narration_mode"] == "tts"
     assert b"ftyp" in result["video"][:32]
-    expected = (math.ceil(4 * 30) + math.ceil(2.4 * 30) + math.ceil(1.4 * 30) + math.ceil(6 * 30)) / 30
+    expected = sum(render._frames(t) for t in (render.TITLE_SECONDS, 2.4, 1.4, render.END_MIN_SECONDS)) / render.FPS
     assert result["duration_seconds"] == pytest.approx(expected, abs=0.01)
     with tempfile.NamedTemporaryFile(suffix=".mp4") as f:
         f.write(result["video"]); f.flush()
@@ -394,3 +394,35 @@ def test_staged_maps_keep_their_own_chrome_and_do_not_zoom(tmp_path):
     assert segments[1]["zoom"]
     with Image.open(segments[1]["overlays"][0][0]) as overlay:
         assert overlay.crop((render.MARGIN - 4, 1010, 1000, 1070)).getchannel("A").getbbox() is not None
+
+
+def test_opener_uses_only_renderable_art_with_credit(tmp_path):
+    asset = tmp_path / "staged-image.png"
+    Image.new("RGB", (1920, 1080), "#527975").save(asset)
+    pkg = build_production_package(_sample_script())
+    staged = {"file_path": str(asset), "source_credit": "Illustration • sample"}
+    pkg["shots"][1]["media_asset"] = staged  # blocked beat artwork must not leak into the opener
+    shots = render.renderable_shots(pkg)
+    assert render._opening_art(shots) == (None, "")
+    pkg["shots"][0]["media_asset"] = {"file_path": str(tmp_path / "not-there.png")}
+    pkg["shots"][2]["media_asset"] = staged
+    art, credit = render._opening_art(shots)
+    assert credit == staged["source_credit"]
+    card = render._title_card(pkg, render.LABELS["en"], art, credit)
+    assert card.getpixel((1450, 500)) == (82, 121, 117)
+    assert card.crop((965, 860, 1500, 930)).getcolors() != [(37450, render.GRAPHITE)]
+
+
+def test_opening_map_uses_contain_not_crop_and_slates_are_paced(tmp_path):
+    asset = tmp_path / "map.png"
+    Image.new("RGB", (1920, 1080), "#527975").save(asset)
+    pkg = build_production_package(_sample_script())
+    pkg["shots"][0]["media_asset"] = {"file_path": str(asset), "source_credit": render.MAP_CREDIT}
+    segments = render.plan_segments(pkg, tmp_path)
+    with Image.open(segments[0]["background"]) as card:
+        assert card.getpixel((1450, 500)) == (82, 121, 117)
+        assert card.getpixel((1450, 265)) == render.BLACK  # preserve the full map rather than crop to the panel
+    assert segments[0]["frames"] == render._frames(2.6)
+    assert segments[-1]["frames"] == render._frames(render.END_MIN_SECONDS)
+    pkg["shots"][0]["citations"] = [{"id": f"S{i}", "found": True} for i in range(20)]
+    assert render.plan_segments(pkg, tmp_path)[-1]["frames"] == render._frames(render.END_MAX_SECONDS)
